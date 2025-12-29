@@ -1,0 +1,41 @@
+package io.github.legion2.badge_dashboard
+
+import dev.bluefalcon.ApplicationContext
+import io.github.legion2.badge_dashboard.data.BLE
+import io.github.legion2.badge_dashboard.data.DashboardManager
+import io.github.legion2.badge_dashboard.data.PersistentConfig
+import io.github.legion2.badge_dashboard.data.StreamManager
+import io.github.legion2.badge_dashboard.sensors.OrientationSensor
+import io.github.legion2.badge_dashboard.sensors.StepCountSensor
+import kotlinx.coroutines.CoroutineScope
+import org.koin.core.KoinApplication
+import org.koin.core.context.startKoin
+import org.koin.core.module.Module
+import org.koin.core.module.dsl.singleOf
+import org.koin.dsl.module
+
+expect fun platformModule(): Module
+
+fun initKoin(
+    premadeModules: Module,
+    orientationSensor: OrientationSensor,
+    stepCountSensor: StepCountSensor,
+    config: PersistentConfig,
+    context: ApplicationContext,
+    coroutineScope: CoroutineScope,
+): KoinApplication {
+    val modules = module {
+        single { coroutineScope }
+        single { orientationSensor }
+        single { stepCountSensor }
+        single { config }
+        single { context }
+        singleOf(::BLE)
+        singleOf(::DashboardManager)
+        singleOf(::StreamManager)
+    }
+
+    return startKoin {
+        modules(premadeModules, modules, platformModule())
+    }
+}
