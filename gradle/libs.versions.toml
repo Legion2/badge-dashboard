@@ -28,6 +28,7 @@ blue-falcon-core = { module = "dev.bluefalcon:blue-falcon-core", version.ref = "
 blue-falcon-engine-android = { module = "dev.bluefalcon:blue-falcon-engine-android", version.ref = "blueFalcon" }
 blue-falcon-engine-ios = { module = "dev.bluefalcon:blue-falcon-engine-ios", version.ref = "blueFalcon" }
 blue-falcon-engine-js = { module = "dev.bluefalcon:blue-falcon-engine-js", version.ref = "blueFalcon" }
+blue-falcon-engine-macos-jvm = { module = "dev.bluefalcon:blue-falcon-engine-macos-jvm", version.ref = "blueFalcon" }
 blue-falcon-engine-windows = { module = "dev.bluefalcon:blue-falcon-engine-windows", version.ref = "blueFalcon" }
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeMultiplatform" }
 compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeMultiplatform" }
