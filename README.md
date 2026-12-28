@@ -1,7 +1,54 @@
 # badge-dashboard
 Show stats from different source on badge
 
-## 
+## Features by platform
+
+| Feature | Android | iOS | Desktop macOS | Desktop Windows | Desktop Linux | Web |
+|---|---|---|---|---|---|---|
+| App starts | ✅ | ⚠️ | ✅ | ⚠️ | ❌ no Bluetooth engine | ❌ not wired up |
+| Stream dashboards to the badge over Bluetooth | ✅ | ⚠️ | ✅ | ⚠️ | ❌ | ❌ |
+| Badge firmware that requires pairing | ⚠️ left to Android | ⚠️ left to iOS | ✅ | ⚠️ left to Windows | ❌ | ❌ |
+| Paced Bluetooth writes | ⚠️ left to the Bluetooth engine | ⚠️ left to the Bluetooth engine | ✅ by the app | ⚠️ left to the Bluetooth engine | ❌ | ❌ |
+| Microphone (spectrum dashboard) | ✅ | ❌ | ✅ | ⚠️ | ❌ | ❌ |
+| Orientation sensor (cube, water wave, Tetris) | ✅ | ❌ stub | ❌ stub | ❌ stub | ❌ | ❌ |
+| Step counter | ✅ | ❌ always 0 | ❌ always 0 | ❌ always 0 | ❌ | ❌ |
+| Keeps streaming in the background | ✅ foreground service | ❌ | ✅ while the window is open | ⚠️ while the window is open | ❌ | ❌ |
+| Settings survive a restart | ✅ | ⚠️ | ✅ | ⚠️ | ❌ | ❌ |
+
+✅ implemented, ⚠️ code exists but it has not been run, ❌ missing. Dashboards that need a missing
+sensor still render, with the sensor value stuck at its default.
+
+The table is read from the source. Only the macOS desktop column was checked on a real device.
+On iOS the audio input and the service are not registered for dependency injection yet, so the
+app may fail to start there.
+
+### Desktop notes
+
+- Settings are stored in `~/.badge-dashboard/config.json`.
+- macOS asks for Bluetooth and microphone access the first time they are used. When the app is
+  started from a terminal or an IDE, macOS asks for and remembers the access for that program,
+  not for the app. If the audio settings report only silence, allow it under
+  System Settings > Privacy & Security > Microphone.
+- The macOS Bluetooth engine cannot tell the app when a write went out, so the app spaces writes
+  out itself: about 20 frames per second when the badge accepts writes without response, about
+  2.5 when it only accepts writes with response.
+
+### Pairing with the badge
+
+Badge firmware with pairing (https://github.com/Legion2/badgemagic-firmware/pull/1) only accepts
+frames from a paired device. The app has no pairing screen of its own, the operating system asks
+for the code:
+
+1. Hold KEY2 on the badge until the display shows `PAIR`. New devices can pair for one minute.
+2. Start streaming in the app. The badge shows a six-digit code, and the operating system opens
+   its pairing dialog.
+3. Type the code into the dialog. Later connections need neither the button nor a code.
+
+To pair again after the badge forgot its devices (`UNPAIR` on the display), first remove
+"LED Badge Magic" from the Bluetooth settings of the phone or computer. Until a device is paired
+the badge drops the connection after 30 seconds, which the app shows as a reconnect loop.
+
+## Project structure
 
 This is a Kotlin Multiplatform project targeting Android, iOS, Web, Desktop (JVM).
 

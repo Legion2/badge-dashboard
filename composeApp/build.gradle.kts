@@ -138,6 +138,19 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "io.github.legion2.badge_dashboard"
             packageVersion = "1.0.0"
+
+            macOS {
+                infoPlist {
+                    // Without these macOS refuses a packaged app access instead of asking the user
+                    extraKeysRawXml =
+                        """
+                        <key>NSBluetoothAlwaysUsageDescription</key>
+                        <string>Connects to your LED badge to show dashboards on it.</string>
+                        <key>NSMicrophoneUsageDescription</key>
+                        <string>Listens to the microphone for the audio spectrum dashboard.</string>
+                        """.trimIndent()
+                }
+            }
         }
     }
 }
