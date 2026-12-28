@@ -114,9 +114,11 @@ kotlin {
             implementation(libs.ktor.serialization)
         }
         jvmMain.dependencies {
+            implementation(compose.desktop.currentOs)
             implementation(libs.kotlinx.coroutinesSwing)
             implementation(libs.ktor.cio)
             implementation(libs.blue.falcon.engine.windows)
+            implementation(libs.blue.falcon.engine.macos.jvm)
         }
         jvmTest.dependencies {
             implementation(libs.compose.ui.test)
