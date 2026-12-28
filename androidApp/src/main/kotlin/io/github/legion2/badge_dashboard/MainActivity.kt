@@ -12,7 +12,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.content.ContextCompat
-import org.koin.compose.KoinContext
 
 class MainActivity : ComponentActivity() {
     private val requestPermissionsLauncher =
@@ -36,9 +35,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         requestBluetoothPermissionsIfNeeded()
         setContent {
-            KoinContext((application as MainApplication).koin.koin) {
-                App()
-            }
+            App()
         }
     }
 

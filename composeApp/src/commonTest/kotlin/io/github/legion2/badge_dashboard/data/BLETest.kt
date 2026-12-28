@@ -1,0 +1,248 @@
+package io.github.legion2.badge_dashboard.data
+
+import dev.bluefalcon.core.BlueFalconEngine
+import dev.bluefalcon.core.BluetoothPeripheralState
+import dev.bluefalcon.core.CharacteristicWriteResult
+import dev.bluefalcon.core.CharacteristicWriteType
+import dev.bluefalcon.core.ConnectionStateUpdate
+import dev.bluefalcon.core.ServiceDiscoveryPhase
+import dev.bluefalcon.core.ServiceDiscoveryUpdate
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.TimeZone
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class BLETest {
+    @AfterTest
+    fun tearDown() {
+        stopKoin()
+    }
+
+    private fun startBleWithFakeEngine(scope: CoroutineScope): Pair<BLE, FakeBlueFalconEngine> {
+        stopKoin()
+        val engine = FakeBlueFalconEngine(scope)
+        startKoin {
+            modules(
+                module {
+                    single<BlueFalconEngine> { engine }
+                    single<CoroutineScope> { scope }
+                },
+            )
+        }
+        return BLE() to engine
+    }
+
+    @Test
+    fun startAndStopScanUsesServiceFilterAndClearsState() =
+        runTest(UnconfinedTestDispatcher()) {
+            val (ble, engine) = startBleWithFakeEngine(backgroundScope)
+
+            ble.startScan()
+            advanceUntilIdle()
+
+            assertTrue(ble.isScanning.value)
+            assertTrue(engine.isScanning)
+            assertEquals(1, engine.scanFiltersHistory.size)
+            assertEquals(listOf(SERVICE_UUID), engine.scanFiltersHistory.single().map { it.uuid })
+
+            val rawPeripheral = FakeBluetoothPeripheral(name = "LED Badge", uuid = "badge-1")
+            engine.peripheralsFlow.value = setOf(rawPeripheral)
+            engine.connectionStateUpdatesFlow.emit(
+                ConnectionStateUpdate(rawPeripheral, BluetoothPeripheralState.Connected),
+            )
+            advanceUntilIdle()
+
+            assertTrue(ble.peripherals.first().single().isConnected)
+
+            ble.stopScan()
+            advanceUntilIdle()
+
+            assertFalse(ble.isScanning.value)
+            assertFalse(engine.isScanning)
+            assertEquals(1, engine.stopScanningCalls)
+            val afterStop = ble.peripherals.first().single()
+            assertFalse(afterStop.isConnected)
+            assertTrue(afterStop.services.isEmpty())
+            assertTrue(afterStop.characteristics.isEmpty())
+        }
+
+    @Test
+    fun connectionAndServiceDiscoveryFlowPopulatesServicesAndCharacteristics() =
+        runTest(UnconfinedTestDispatcher()) {
+            val (ble, engine) = startBleWithFakeEngine(backgroundScope)
+            advanceUntilIdle()
+
+            val characteristic = FakeBluetoothCharacteristic(uuid = CHARACTERISTIC_UUID)
+            val service = FakeBluetoothService(uuid = SERVICE_UUID, characteristics = listOf(characteristic))
+            val rawPeripheral =
+                FakeBluetoothPeripheral(
+                    name = "LED Badge",
+                    uuid = "badge-2",
+                    services = listOf(service),
+                    characteristics = listOf(characteristic),
+                )
+            engine.peripheralsFlow.value = setOf(rawPeripheral)
+
+            engine.connectionStateUpdatesFlow.emit(
+                ConnectionStateUpdate(rawPeripheral, BluetoothPeripheralState.Connected),
+            )
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf("badge-2" to listOf(SERVICE_UUID)),
+                engine.discoveredServiceRequests,
+            )
+
+            engine.serviceDiscoveryUpdatesFlow.emit(
+                ServiceDiscoveryUpdate(rawPeripheral, ServiceDiscoveryPhase.ServicesDiscovered),
+            )
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf("badge-2" to SERVICE_UUID),
+                engine.discoveredCharacteristicRequests,
+            )
+
+            engine.serviceDiscoveryUpdatesFlow.emit(
+                ServiceDiscoveryUpdate(rawPeripheral, ServiceDiscoveryPhase.CharacteristicsDiscovered, service),
+            )
+            advanceUntilIdle()
+
+            val discovered = ble.peripherals.first().single()
+            assertTrue(discovered.isConnected)
+            assertTrue(SERVICE_UUID in discovered.services)
+            assertTrue(CHARACTERISTIC_UUID in discovered.characteristics)
+        }
+
+    @Test
+    fun sendDataStreamWritesPaddedChunksWithoutResponseAndRetriesTransientFailure() =
+        runTest {
+            val (ble, engine) = startBleWithFakeEngine(backgroundScope)
+
+            val characteristic = FakeBluetoothCharacteristic(uuid = CHARACTERISTIC_UUID)
+            val service = FakeBluetoothService(uuid = SERVICE_UUID, characteristics = listOf(characteristic))
+            val rawPeripheral =
+                FakeBluetoothPeripheral(
+                    name = "LED Badge",
+                    uuid = "badge-3",
+                    services = listOf(service),
+                    characteristics = listOf(characteristic),
+                )
+            val peripheral =
+                Peripheral(
+                    name = rawPeripheral.name,
+                    uuid = rawPeripheral.uuid,
+                    isConnected = true,
+                    services = mapOf(SERVICE_UUID to service),
+                    characteristics = mapOf(CHARACTERISTIC_UUID to characteristic),
+                    peripheral = rawPeripheral,
+                )
+
+            var attempt = 0
+            engine.writeHandler = { _, _, _, _ ->
+                attempt++
+                if (attempt == 1) {
+                    CharacteristicWriteResult.Backpressured
+                } else {
+                    CharacteristicWriteResult.Sent
+                }
+            }
+
+            // 20 bytes -> 2 chunks: [0, b0..b15] (17 bytes) and [1, b16..b19, 0..0] (17 bytes)
+            val frame = UByteArray(20) { (it + 1).toUByte() }
+            ble.sendDataStream(frame, peripheral)
+
+            // 1 failed attempt + 1 retry for chunk 0, plus 1 attempt for chunk 1 = 3 writes total
+            assertEquals(3, engine.recordedWrites.size)
+            assertTrue(engine.recordedWrites.all { it.writeType == CharacteristicWriteType.WithoutResponse })
+
+            val chunk0 = engine.recordedWrites[1].payload
+            assertEquals(17, chunk0.size)
+            assertEquals(0.toByte(), chunk0[0])
+            assertEquals(1.toByte(), chunk0[1])
+            assertEquals(16.toByte(), chunk0[16])
+
+            val chunk1 = engine.recordedWrites[2].payload
+            assertEquals(17, chunk1.size)
+            assertEquals(1.toByte(), chunk1[0])
+            assertContentEquals(byteArrayOf(17, 18, 19, 20), chunk1.sliceArray(1..4))
+            assertTrue(chunk1.sliceArray(5..16).all { it == 0.toByte() })
+        }
+
+    @Test
+    fun sendDataStreamThrowsAfterRetriesExhaustedOnFailure() =
+        runTest {
+            val (ble, engine) = startBleWithFakeEngine(backgroundScope)
+
+            val characteristic = FakeBluetoothCharacteristic(uuid = CHARACTERISTIC_UUID)
+            val rawPeripheral = FakeBluetoothPeripheral(name = "LED Badge", uuid = "badge-4")
+            val peripheral =
+                Peripheral(
+                    name = rawPeripheral.name,
+                    uuid = rawPeripheral.uuid,
+                    isConnected = true,
+                    services = emptyMap(),
+                    characteristics = mapOf(CHARACTERISTIC_UUID to characteristic),
+                    peripheral = rawPeripheral,
+                )
+
+            engine.writeHandler = { _, _, _, _ ->
+                CharacteristicWriteResult.Failed(IllegalStateException("GATT error 133"))
+            }
+
+            assertFailsWith<RuntimeException> {
+                ble.sendDataStream(UByteArray(16) { 0xFFu }, peripheral)
+            }
+            // Initial attempt + 3 retries (attempt < 3) = 4 total attempts
+            assertEquals(4, engine.recordedWrites.size)
+        }
+
+    @Test
+    fun sendDataStreamFallsBackToLegacyWriteWhenEngineReturnsUnsupported() =
+        runTest {
+            val (ble, engine) = startBleWithFakeEngine(backgroundScope)
+
+            val characteristic = FakeBluetoothCharacteristic(uuid = CHARACTERISTIC_UUID)
+            val rawPeripheral = FakeBluetoothPeripheral(name = "LED Badge", uuid = "badge-5")
+            val peripheral =
+                Peripheral(
+                    name = rawPeripheral.name,
+                    uuid = rawPeripheral.uuid,
+                    isConnected = true,
+                    services = emptyMap(),
+                    characteristics = mapOf(CHARACTERISTIC_UUID to characteristic),
+                    peripheral = rawPeripheral,
+                )
+
+            engine.writeHandler = { _, _, _, _ -> CharacteristicWriteResult.Unsupported }
+
+            ble.sendDataStream(UByteArray(4) { 0xAAu }, peripheral)
+
+            assertEquals(2, engine.recordedWrites.size)
+            assertEquals(CharacteristicWriteType.WithoutResponse, engine.recordedWrites[0].writeType)
+            assertEquals(1, engine.recordedWrites[1].legacyWriteType)
+        }
+
+    @Test
+    fun getTimeEncodesYearMonthDayAndTimeCorrectly() {
+        // 2026-12-28T13:04:05Z -> year=2026 (0xEA), month=12 (0x0C), day=28 (0x1C), 13 (0x0D), 04 (0x04), 05 (0x05)
+        val clock = FixedClock(Instant.parse("2026-12-28T13:04:05Z"))
+        val hex = getTime(clock, TimeZone.UTC)
+        assertEquals("ea0c1c0d0405", hex)
+    }
+}

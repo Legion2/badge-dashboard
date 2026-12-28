@@ -1,17 +1,22 @@
 package io.github.legion2.badge_dashboard.data
 
-import dev.bluefalcon.ApplicationContext
-import dev.bluefalcon.BlueFalcon
-import dev.bluefalcon.BlueFalconDelegate
-import dev.bluefalcon.BluetoothCharacteristic
-import dev.bluefalcon.BluetoothPeripheral
-import dev.bluefalcon.BluetoothService
-import dev.bluefalcon.Uuid
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.coroutineScope
+import dev.bluefalcon.core.BlueFalcon
+import dev.bluefalcon.core.BlueFalconEngine
+import dev.bluefalcon.core.BluetoothCharacteristic
+import dev.bluefalcon.core.BluetoothPeripheral
+import dev.bluefalcon.core.BluetoothPeripheralState
+import dev.bluefalcon.core.BluetoothService
+import dev.bluefalcon.core.CharacteristicWriteResult
+import dev.bluefalcon.core.CharacteristicWriteType
+import dev.bluefalcon.core.ServiceDiscoveryPhase
+import dev.bluefalcon.core.Uuid
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -31,8 +36,9 @@ data class Peripheral(
     val peripheral: BluetoothPeripheral,
 )
 
-class BLE: KoinComponent {
-    private val applicationContext: ApplicationContext by inject()
+class BLE : KoinComponent {
+    private val blueFalconEngine: BlueFalconEngine by inject()
+    private val coroutineScope: CoroutineScope by inject()
 
     val isScanning = MutableStateFlow(false)
     private val sendMutex = Mutex()
@@ -43,44 +49,52 @@ class BLE: KoinComponent {
     private val characteristicsOfServicePerPeripheral =
         MutableStateFlow(emptyMap<String, Map<Uuid, BluetoothCharacteristic>>())
 
-    val blueFalcon = BlueFalcon(log = null, applicationContext).also {
-        val delegate = object : BlueFalconDelegate {
+    val blueFalcon = BlueFalcon(blueFalconEngine)
 
-            override fun didConnect(bluetoothPeripheral: BluetoothPeripheral) {
-                super.didConnect(bluetoothPeripheral)
-                peripheralIsConnected.update {
-                    it + (bluetoothPeripheral.uuid to true)
-                }
-                it.discoverServices(bluetoothPeripheral, serviceUUIDs = listOf(SERVICE_UUID))
-            }
+    init {
+        blueFalcon.connectionStateUpdates
+            .onEach { update ->
+                when (update.state) {
+                    BluetoothPeripheralState.Connected -> {
+                        peripheralIsConnected.update {
+                            it + (update.peripheral.uuid to true)
+                        }
+                        blueFalcon.discoverServices(update.peripheral, serviceUUIDs = listOf(SERVICE_UUID))
+                    }
 
-            override fun didDisconnect(bluetoothPeripheral: BluetoothPeripheral) {
-                super.didDisconnect(bluetoothPeripheral)
-                peripheralIsConnected.update {
-                    it + (bluetoothPeripheral.uuid to false)
-                }
-            }
+                    BluetoothPeripheralState.Disconnected -> {
+                        peripheralIsConnected.update {
+                            it + (update.peripheral.uuid to false)
+                        }
+                    }
 
-            override fun didDiscoverServices(bluetoothPeripheral: BluetoothPeripheral) {
-                super.didDiscoverServices(bluetoothPeripheral)
-                servicesOfPeripheral.update {
-                    it + (bluetoothPeripheral.uuid to bluetoothPeripheral.services)
+                    else -> Unit
                 }
+            }.launchIn(coroutineScope)
 
-                val service = bluetoothPeripheral.services[SERVICE_UUID]
-                if (service != null) {
-                    it.discoverCharacteristics(bluetoothPeripheral, service)
-                }
-            }
+        blueFalcon.serviceDiscoveryUpdates
+            .onEach { update ->
+                when (update.phase) {
+                    ServiceDiscoveryPhase.ServicesDiscovered -> {
+                        val services = update.peripheral.services.associateBy { it.uuid }
+                        servicesOfPeripheral.update {
+                            it + (update.peripheral.uuid to services)
+                        }
 
-            override fun didDiscoverCharacteristics(bluetoothPeripheral: BluetoothPeripheral) {
-                super.didDiscoverCharacteristics(bluetoothPeripheral)
-                characteristicsOfServicePerPeripheral.update {
-                    it + (bluetoothPeripheral.uuid to bluetoothPeripheral.characteristics)
+                        val service = services[SERVICE_UUID]
+                        if (service != null) {
+                            blueFalcon.discoverCharacteristics(update.peripheral, service)
+                        }
+                    }
+
+                    ServiceDiscoveryPhase.CharacteristicsDiscovered -> {
+                        val characteristics = update.peripheral.characteristics.associateBy { it.uuid }
+                        characteristicsOfServicePerPeripheral.update {
+                            it + (update.peripheral.uuid to characteristics)
+                        }
+                    }
                 }
-            }
-        }
-        it.delegates.add(delegate)
+            }.launchIn(coroutineScope)
     }
 
     val peripherals =
@@ -103,16 +117,20 @@ class BLE: KoinComponent {
         }
 
     fun startScan() {
-        blueFalcon.scan(filters = getServiceFilter())
         isScanning.value = true
+        coroutineScope.launch {
+            blueFalcon.scan(filters = listOf(getServiceFilter()))
+        }
     }
 
     fun stopScan() {
-        blueFalcon.stopScanning()
         isScanning.value = false
         peripheralIsConnected.update { emptyMap() }
         servicesOfPeripheral.update { emptyMap() }
         characteristicsOfServicePerPeripheral.update { emptyMap() }
+        coroutineScope.launch {
+            blueFalcon.stopScanning()
+        }
     }
 
     @OptIn(ExperimentalStdlibApi::class)
@@ -127,14 +145,7 @@ class BLE: KoinComponent {
                     attempt < 3
                 }) {
                     println("Writing data to characteristic $CHARACTERISTIC_UUID on peripheral ${peripheral.uuid}: ${chunk.toHexString()}")
-                    withTimeoutOrNull(5.seconds) {
-                        blueFalcon.writeCharacteristicWithoutEncoding(
-                            peripheral.peripheral,
-                            characteristic,
-                            chunk
-                        )
-                    }
-                        ?: throw RuntimeException("Timeout writing data to characteristic $CHARACTERISTIC_UUID on peripheral ${peripheral.uuid}")
+                    writeChunkOrThrow(peripheral, characteristic, chunk)
                 }
             }
         }
@@ -153,55 +164,67 @@ class BLE: KoinComponent {
                     val data = (listOf(index.toUByte()) + chunk)
                     val dataWithPadding = data + List(17 - data.size) { 0.toUByte() }
 
-                    withTimeoutOrNull(5.seconds) {
-                        blueFalcon.writeCharacteristicWithoutEncoding(
-                            peripheral.peripheral,
-                            characteristic,
-                            dataWithPadding.toUByteArray().asByteArray()
-                        )
-                    }
-                        ?: throw RuntimeException("Timeout writing data to characteristic $CHARACTERISTIC_UUID on peripheral ${peripheral.uuid}")
+                    writeChunkOrThrow(
+                        peripheral,
+                        characteristic,
+                        dataWithPadding.toUByteArray().asByteArray(),
+                    )
                 }
             }
         }
     }
-}
 
-private suspend fun BlueFalcon.writeCharacteristicWithoutEncoding(
-    bluetoothPeripheral: BluetoothPeripheral,
-    characteristic: BluetoothCharacteristic,
-    data: ByteArray,
-) {
-    coroutineScope {
-        val deferred = CompletableDeferred<Unit>()
-
-        val delegate = object : BlueFalconDelegate {
-            override fun didWriteCharacteristic(
-                bluetoothPeripheral2: BluetoothPeripheral,
-                characteristic2: BluetoothCharacteristic,
-                success: Boolean
-            ) {
-                if (bluetoothPeripheral.uuid != bluetoothPeripheral2.uuid) return
-                if (characteristic.uuid != characteristic2.uuid) return
-
-                if (success) {
-                    deferred.complete(Unit)
-                } else {
-                    deferred.completeExceptionally(RuntimeException("Failed to write data to characteristic ${characteristic.uuid} on peripheral ${bluetoothPeripheral.uuid}"))
-                }
+    private suspend fun writeChunkOrThrow(
+        peripheral: Peripheral,
+        characteristic: BluetoothCharacteristic,
+        payload: ByteArray,
+    ) {
+        val result =
+            withTimeoutOrNull(5.seconds) {
+                blueFalcon.writeCharacteristic(
+                    peripheral.peripheral,
+                    characteristic,
+                    payload,
+                    writeType = CharacteristicWriteType.WithoutResponse,
+                )
             }
-        }
-        try {
-            delegates.add(delegate)
-            writeCharacteristicWithoutEncoding(
-                bluetoothPeripheral,
-                characteristic,
-                data,
-                writeType = 1
-            )
-            deferred.await()
-        } finally {
-            delegates.remove(delegate)
+                ?: throw RuntimeException(
+                    "Timeout writing data to characteristic $CHARACTERISTIC_UUID on peripheral ${peripheral.uuid}",
+                )
+
+        when (result) {
+            CharacteristicWriteResult.Sent -> Unit
+            CharacteristicWriteResult.Unsupported -> {
+                // Fallback for engines that have not yet implemented the structured write overload.
+                withTimeoutOrNull(5.seconds) {
+                    blueFalcon.writeCharacteristic(
+                        peripheral.peripheral,
+                        characteristic,
+                        payload,
+                        writeType = 1,
+                    )
+                }
+                    ?: throw RuntimeException(
+                        "Timeout writing data to characteristic $CHARACTERISTIC_UUID on peripheral ${peripheral.uuid}",
+                    )
+            }
+            CharacteristicWriteResult.Backpressured ->
+                throw RuntimeException(
+                    "BLE write backpressured for characteristic $CHARACTERISTIC_UUID on peripheral ${peripheral.uuid}",
+                )
+            CharacteristicWriteResult.Disconnected ->
+                throw RuntimeException(
+                    "Peripheral ${peripheral.uuid} disconnected while writing characteristic $CHARACTERISTIC_UUID",
+                )
+            is CharacteristicWriteResult.PayloadTooLarge ->
+                throw RuntimeException(
+                    "Payload too large (${payload.size} > ${result.maximumLength}) for characteristic $CHARACTERISTIC_UUID on peripheral ${peripheral.uuid}",
+                )
+            is CharacteristicWriteResult.Failed ->
+                throw RuntimeException(
+                    "Failed to write data to characteristic $CHARACTERISTIC_UUID on peripheral ${peripheral.uuid}",
+                    result.cause,
+                )
         }
     }
 }
