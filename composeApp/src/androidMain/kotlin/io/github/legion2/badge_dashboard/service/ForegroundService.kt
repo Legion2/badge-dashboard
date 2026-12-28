@@ -11,7 +11,7 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import io.github.legion2.badge_dashboard.R
+import io.github.legion2.badge_dashboard.shared.R
 
 class ForegroundService : Service() {
     private val binder = ServiceBinder()

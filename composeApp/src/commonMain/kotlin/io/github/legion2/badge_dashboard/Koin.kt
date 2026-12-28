@@ -1,6 +1,6 @@
 package io.github.legion2.badge_dashboard
 
-import dev.bluefalcon.ApplicationContext
+import dev.bluefalcon.core.BlueFalconEngine
 import io.github.legion2.badge_dashboard.data.BLE
 import io.github.legion2.badge_dashboard.data.DashboardManager
 import io.github.legion2.badge_dashboard.data.PersistentConfig
@@ -21,7 +21,7 @@ fun initKoin(
     orientationSensor: OrientationSensor,
     stepCountSensor: StepCountSensor,
     config: PersistentConfig,
-    context: ApplicationContext,
+    blueFalconEngine: BlueFalconEngine,
     coroutineScope: CoroutineScope,
 ): KoinApplication {
     val modules = module {
@@ -29,7 +29,7 @@ fun initKoin(
         single { orientationSensor }
         single { stepCountSensor }
         single { config }
-        single { context }
+        single { blueFalconEngine }
         singleOf(::BLE)
         singleOf(::DashboardManager)
         singleOf(::StreamManager)

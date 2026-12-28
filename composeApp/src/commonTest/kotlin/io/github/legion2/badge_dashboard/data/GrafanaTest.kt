@@ -256,13 +256,13 @@ class GrafanaTest {
 
     @Test
     fun testSealedClassExhaustiveness() {
-        val directPanel = GrafanaPanelConfig.DirectPanel(
+        val directPanel: GrafanaPanelConfig = GrafanaPanelConfig.DirectPanel(
             baseUrl = "https://example.com",
             dashboardUid = "dash123",
             panelId = "1",
         )
 
-        val publicDashboard = GrafanaPanelConfig.PublicDashboard(
+        val publicDashboard: GrafanaPanelConfig = GrafanaPanelConfig.PublicDashboard(
             baseUrl = "https://example.com",
             publicDashboardUid = "abc123",
             panelName = "Test Panel",

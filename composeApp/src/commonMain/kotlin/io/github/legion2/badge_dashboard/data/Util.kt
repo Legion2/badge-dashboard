@@ -1,7 +1,8 @@
 package io.github.legion2.badge_dashboard.data
 
-import dev.bluefalcon.ServiceFilter
-import dev.bluefalcon.Uuid
+import dev.bluefalcon.core.ServiceFilter
+import dev.bluefalcon.core.Uuid
+import dev.bluefalcon.core.toUuid
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -15,7 +16,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.pow
 import kotlin.time.Duration
 
-expect fun uuidFromString(uuid: String): Uuid
+fun uuidFromString(uuid: String): Uuid = uuid.toUuid()
 
 inline fun <T> retryWhen(
     condition: (cause: Throwable, attempt: Int) -> Boolean,
@@ -79,4 +80,4 @@ fun Flow<ShortArray>.asFlowOfChunks(
     }
 }
 
-internal expect fun getServiceFilter(): ServiceFilter
+internal fun getServiceFilter(): ServiceFilter = ServiceFilter(SERVICE_UUID)

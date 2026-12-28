@@ -1,6 +1,8 @@
 package io.github.legion2.badge_dashboard.data
 
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 import kotlin.experimental.or
 import kotlin.time.Clock
@@ -282,13 +284,13 @@ private fun getSizes(messages: List<Message>): String {
 @OptIn(ExperimentalStdlibApi::class)
 fun getTime(
     clock: Clock,
-    timeZone: TimeZone = TimeZone.currentSystemDefault(),
+    timeZone: TimeZone = TimeZoneContext.System.currentTimeZone(),
 ): String {
     val now = clock.now().toLocalDateTime(timeZone)
     return listOf(
         now.year.toByte().toHexString(),
-        now.monthNumber.toByte().toHexString(),
-        now.dayOfMonth.toByte().toHexString(),
+        now.month.number.toByte().toHexString(),
+        now.day.toByte().toHexString(),
         now.hour.toByte().toHexString(),
         now.minute.toByte().toHexString(),
         now.second.toByte().toHexString(),

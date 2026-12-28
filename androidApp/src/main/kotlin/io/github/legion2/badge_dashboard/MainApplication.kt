@@ -2,6 +2,7 @@ package io.github.legion2.badge_dashboard
 
 import android.app.Application
 import android.content.Context
+import dev.bluefalcon.engine.android.AndroidEngine
 import io.github.legion2.badge_dashboard.data.SharedPreferencesPersistentConfig
 import io.github.legion2.badge_dashboard.sensors.OrientationSensorAndroid
 import io.github.legion2.badge_dashboard.sensors.StepCountSensorAndroid
@@ -32,7 +33,7 @@ class MainApplication : Application() {
         val premadeModules = module {
             single<Context> { context }
         }
-        koin = initKoin(premadeModules, orientationSensor, stepCountSensor, config, this, GlobalCoroutineScope)
+        koin = initKoin(premadeModules, orientationSensor, stepCountSensor, config, AndroidEngine(this, logger = null), GlobalCoroutineScope)
     }
 }
 
