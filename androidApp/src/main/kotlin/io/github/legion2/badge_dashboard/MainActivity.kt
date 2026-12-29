@@ -1,23 +1,48 @@
 package io.github.legion2.badge_dashboard
 
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
     private val requestPermissionsLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
-            // No-op: UI/logic in common code should handle missing permissions gracefully.
+            updateBluetoothAllowed()
         }
+
+    private var bluetoothAllowed by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -33,20 +58,45 @@ class MainActivity : ComponentActivity() {
                 ),
         )
         super.onCreate(savedInstanceState)
-        requestBluetoothPermissionsIfNeeded()
+        updateBluetoothAllowed()
+        if (!bluetoothAllowed && savedInstanceState == null) {
+            requestBluetoothPermissions()
+        }
         setContent {
-            App()
+            // App scans and starts the foreground service right away, and Android
+            // ends the process if that happens without the Bluetooth permissions
+            if (bluetoothAllowed) {
+                App()
+            } else {
+                BluetoothPermissionScreen(
+                    onAllow = ::requestBluetoothPermissions,
+                    onOpenSettings = ::openAppSettings,
+                )
+            }
         }
     }
 
-    private fun requestBluetoothPermissionsIfNeeded() {
-        val needed =
-            requiredBluetoothPermissions().filterNot { perm ->
+    override fun onResume() {
+        super.onResume()
+        // The permission may have been changed in the system settings meanwhile
+        updateBluetoothAllowed()
+    }
+
+    private fun updateBluetoothAllowed() {
+        bluetoothAllowed =
+            requiredBluetoothPermissions().all { perm ->
                 ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
             }
-        if (needed.isNotEmpty()) {
-            requestPermissionsLauncher.launch(needed.toTypedArray())
-        }
+    }
+
+    private fun requestBluetoothPermissions() {
+        requestPermissionsLauncher.launch(requiredBluetoothPermissions().toTypedArray())
+    }
+
+    private fun openAppSettings() {
+        startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+        )
     }
 
     private fun requiredBluetoothPermissions(): List<String> =
@@ -60,6 +110,28 @@ class MainActivity : ComponentActivity() {
             // For Android < 12, location permission is required for BLE scanning
             listOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
         }
+}
+
+@Composable
+private fun BluetoothPermissionScreen(
+    onAllow: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+        Surface(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.safeDrawingPadding().padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Bluetooth access needed", style = MaterialTheme.typography.headlineSmall)
+                Text("The app uses Bluetooth to find your badge and send pictures to it.", textAlign = TextAlign.Center)
+                Button(onClick = onAllow) { Text("Allow Bluetooth") }
+                // Android stops showing its dialog after repeated refusals
+                TextButton(onClick = onOpenSettings) { Text("Nothing happens? Open settings") }
+            }
+        }
+    }
 }
 
 @Preview

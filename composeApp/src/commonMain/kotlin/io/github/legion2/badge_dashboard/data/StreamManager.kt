@@ -16,8 +16,28 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private const val targetsConfigKey = "stream_targets"
+
+/** Leaves a connection attempt time to succeed: on Android the next attempt cancels the one before. */
+internal class ConnectAttempts(
+    private val timeSource: TimeSource = TimeSource.Monotonic,
+) {
+    private val last = mutableMapOf<String, TimeMark>()
+
+    fun mayConnect(uuid: String): Boolean {
+        if (last[uuid]?.let { it.elapsedNow() < 5.seconds } == true) return false
+        last[uuid] = timeSource.markNow()
+        return true
+    }
+
+    /** After a connection was lost the next attempt need not wait. */
+    fun connected(uuid: String) {
+        last -= uuid
+    }
+}
 
 class StreamManager : KoinComponent {
     private val ble: BLE by inject()
@@ -58,6 +78,8 @@ class StreamManager : KoinComponent {
         return results.firstOrNull { it is UploadResult.Failed } ?: UploadResult.Running
     }
 
+    private val connectAttempts = ConnectAttempts()
+
     init {
         combine(targets, paused) { targets, paused -> if (paused) emptySet() else targets }
             .transformLatest<Set<String>, Unit> { targets ->
@@ -66,10 +88,15 @@ class StreamManager : KoinComponent {
                         val peripheral = ble.peripherals.first().find { it.uuid == target }
                         if (peripheral != null) {
                             if (!peripheral.isConnected) {
-                                println("Connecting to ${peripheral.uuid}")
-                                ble.blueFalcon.connect(peripheral.peripheral)
-                            } else if (CHARACTERISTIC_UUID in peripheral.characteristics) {
-                                ble.sendDataStream(dashboard.bitmap, peripheral)
+                                if (connectAttempts.mayConnect(peripheral.uuid)) {
+                                    println("Connecting to ${peripheral.uuid}")
+                                    ble.blueFalcon.connect(peripheral.peripheral)
+                                }
+                            } else {
+                                connectAttempts.connected(peripheral.uuid)
+                                if (CHARACTERISTIC_UUID in peripheral.characteristics) {
+                                    ble.sendDataStream(dashboard.bitmap, peripheral)
+                                }
                             }
                         }
                     }

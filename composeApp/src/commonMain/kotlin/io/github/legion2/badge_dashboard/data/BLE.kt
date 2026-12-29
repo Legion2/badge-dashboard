@@ -220,11 +220,14 @@ class BLE : KoinComponent {
         characteristic: BluetoothCharacteristic,
         payload: ByteArray,
     ) {
+        // Android discovers the services twice per connection and then only accepts the objects of the
+        // last time. They equal the earlier ones, so the flows above never pass them on.
+        val current = peripheral.peripheral.characteristics.firstOrNull { it.uuid == characteristic.uuid } ?: characteristic
         val result =
             withTimeoutOrNull(5.seconds) {
                 blueFalcon.writeCharacteristic(
                     peripheral.peripheral,
-                    characteristic,
+                    current,
                     payload,
                     writeType = CharacteristicWriteType.WithoutResponse,
                 )
@@ -240,7 +243,7 @@ class BLE : KoinComponent {
                 withTimeoutOrNull(5.seconds) {
                     blueFalcon.writeCharacteristic(
                         peripheral.peripheral,
-                        characteristic,
+                        current,
                         payload,
                         writeType = 1,
                     )
@@ -263,7 +266,7 @@ class BLE : KoinComponent {
                 )
             is CharacteristicWriteResult.Failed ->
                 throw RuntimeException(
-                    "Failed to write data to characteristic $CHARACTERISTIC_UUID on peripheral ${peripheral.uuid}",
+                    "Failed to write data to characteristic $CHARACTERISTIC_UUID on peripheral ${peripheral.uuid}: ${result.cause}",
                     result.cause,
                 )
         }

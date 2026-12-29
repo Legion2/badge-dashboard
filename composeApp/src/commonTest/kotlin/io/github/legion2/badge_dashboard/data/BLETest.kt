@@ -185,6 +185,37 @@ class BLETest {
         }
 
     @Test
+    fun sendDataStreamUsesTheCharacteristicOfTheLastDiscovery() =
+        runTest {
+            val (ble, engine) = startBleWithFakeEngine(backgroundScope)
+
+            val outdated = FakeBluetoothCharacteristic(uuid = CHARACTERISTIC_UUID)
+            val current = FakeBluetoothCharacteristic(uuid = CHARACTERISTIC_UUID)
+            val rawPeripheral = FakeBluetoothPeripheral(name = "LED Badge", uuid = "badge-6", characteristics = listOf(current))
+            val peripheral =
+                Peripheral(
+                    name = rawPeripheral.name,
+                    uuid = rawPeripheral.uuid,
+                    isConnected = true,
+                    services = emptyMap(),
+                    characteristics = mapOf(CHARACTERISTIC_UUID to outdated),
+                    peripheral = rawPeripheral,
+                )
+            // Like Android, which refuses objects from before the last service discovery
+            engine.writeHandler = { _, characteristic, _, _ ->
+                if (characteristic === current) {
+                    CharacteristicWriteResult.Sent
+                } else {
+                    CharacteristicWriteResult.Failed(IllegalArgumentException("not part of the active GATT"))
+                }
+            }
+
+            ble.sendDataStream(UByteArray(16) { 0xFFu }, peripheral)
+
+            assertEquals(1, engine.recordedWrites.size)
+        }
+
+    @Test
     fun sendDataStreamThrowsAfterRetriesExhaustedOnFailure() =
         runTest {
             val (ble, engine) = startBleWithFakeEngine(backgroundScope)
