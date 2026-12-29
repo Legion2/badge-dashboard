@@ -12,14 +12,18 @@ private const val CHUNK_BYTES = 16
 private const val BEGIN = 0xD0
 private const val DATA = 0xE0
 
-/** What the badge does with the program it was sent, as the digit in its report. */
-private const val STAGE_RECEIVING = 1
-private const val STAGE_WAITING = 2
-private const val STAGE_RUNNING = 3
-private const val STAGE_REJECTED = 4
-private const val STAGE_TRAPPED = 5
-private const val STAGE_OUT_OF_FUEL = 6
-private const val STAGE_FAILED = 7
+/**
+ * What the badge does with the program it was sent, as the digit in its report. The same numbers are used
+ * by the upload, which waits for them, and by [badgeShows], which says what the badge shows.
+ */
+internal const val STAGE_NONE = 0
+internal const val STAGE_RECEIVING = 1
+internal const val STAGE_WAITING = 2
+internal const val STAGE_RUNNING = 3
+internal const val STAGE_REJECTED = 4
+internal const val STAGE_TRAPPED = 5
+internal const val STAGE_OUT_OF_FUEL = 6
+internal const val STAGE_FAILED = 7
 
 /** The two things the upload needs from a connected badge. */
 interface ProgramLink {

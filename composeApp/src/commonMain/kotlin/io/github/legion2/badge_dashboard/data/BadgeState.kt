@@ -93,14 +93,6 @@ sealed interface BadgeShows {
     ) : BadgeShows
 }
 
-private const val STAGE_NONE = 0
-private const val STAGE_RECEIVING = 1
-private const val STAGE_WAITING = 2
-private const val STAGE_RUNNING = 3
-private const val STAGE_REJECTED = 4
-private const val STAGE_TRAPPED = 5
-private const val STAGE_OUT_OF_FUEL = 6
-
 @OptIn(ExperimentalStdlibApi::class)
 internal fun UInt.asCrcText(): String = toHexString().padStart(8, '0')
 
