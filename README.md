@@ -52,13 +52,30 @@ the badge drops the connection after 30 seconds, which the app shows as a reconn
 ### Badge programs
 
 Badge firmware with a WebAssembly runtime (https://github.com/iceychris/badgemagic-firmware/pull/7)
-runs animations on the badge itself. The app can simulate such a program before it goes on a badge:
+runs animations on the badge itself. The Programs tab is where they are written and tried:
 
-1. Open the settings and paste the module as Base64 under "Badge Program" (`base64 < program.wasm`),
-   or pick one of the examples.
-2. The app reports what the badge would do: whether it accepts the program, how long the slowest
-   frame takes, how much fuel it uses and the frame rate that results.
-3. Select the "Badge Program" dashboard to watch it at that frame rate.
+1. The list shows your programs and three examples. The plus button starts a new program, and
+   any program, also an example, can be copied as a starting point. Deleting can be undone.
+2. A program is WebAssembly in its text format. The app compiles it as you type and reports what
+   the badge would do: where the text is wrong, whether the badge accepts the program, how long
+   the slowest frame takes, how much fuel it uses and the frame rate that results. The preview
+   plays it at that frame rate.
+3. "Send to badge" stores the program on the badges selected in the settings, which needs firmware
+   with the program upload. The badge checks the program and reports back whether it runs.
+   Afterwards the app holds its dashboards back until you resume them, because the badge shows a
+   frame it is sent instead of its program.
+4. "Show on dashboard" makes it the program of the "Badge Program" dashboard.
+5. With an OpenRouter API key entered in the settings, a program can be written or changed from
+   a description. A model writes it, sees what the compiler and the simulated badge make of it,
+   and corrects it until it runs or a limit of steps, tokens or time is reached. It cannot send
+   anything to the badge. The request, the program and its test results go to OpenRouter and the
+   model's provider. The key is kept encrypted through the Android Keystore on Android, in a file
+   only your user can read on the desktop, and with the app's settings on iOS.
+
+The compiler in `composeApp/src/commonMain/.../wasm/Wat.kt` covers the integers-only subset the
+badge runs and is tested to produce the same bytes as wabt's `wat2wasm` for the firmware's programs.
+`RealModelEval` in the JVM tests tries the assistant against the real model; it only runs when
+asked to, see its comment.
 
 The simulator is a small interpreter in `composeApp/src/commonMain/.../wasm`. It applies the
 firmware's limits and charges fuel as the firmware does; its tests compare it frame by frame with
