@@ -26,6 +26,7 @@ import io.github.legion2.badge_dashboard.data.SERVICE_UUID
 import io.github.legion2.badge_dashboard.ai.ProgramAssistant
 import io.github.legion2.badge_dashboard.data.MemorySecretStore
 import io.github.legion2.badge_dashboard.data.ProgramLibrary
+import io.github.legion2.badge_dashboard.data.RunStore
 import io.github.legion2.badge_dashboard.data.SecretStore
 import io.github.legion2.badge_dashboard.data.StreamManager
 import io.github.legion2.badge_dashboard.sensors.OrientationSensor
@@ -136,6 +137,7 @@ class AppUiIntegrationTest {
                             singleOf(::ProgramLibrary)
                             singleOf(::DashboardManager)
                             singleOf(::StreamManager)
+                            singleOf(::RunStore)
                             single<SecretStore> { MemorySecretStore() }
                             single { ProgramAssistant() }
                         },
@@ -214,6 +216,7 @@ class AppUiIntegrationTest {
                             singleOf(::ProgramLibrary)
                             singleOf(::DashboardManager)
                             singleOf(::StreamManager)
+                            singleOf(::RunStore)
                             single<SecretStore> { MemorySecretStore() }
                             single { ProgramAssistant() }
                         },

@@ -35,6 +35,7 @@ import io.github.legion2.badge_dashboard.data.InMemoryPersistentConfig
 import io.github.legion2.badge_dashboard.data.MemorySecretStore
 import io.github.legion2.badge_dashboard.data.PersistentConfig
 import io.github.legion2.badge_dashboard.data.ProgramLibrary
+import io.github.legion2.badge_dashboard.data.RunStore
 import io.github.legion2.badge_dashboard.data.SecretStore
 import io.github.legion2.badge_dashboard.data.StreamManager
 import io.github.legion2.badge_dashboard.sensors.OrientationSensor
@@ -58,10 +59,13 @@ import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 private val BOUNCE =
-    NEW_PROGRAM_SOURCE.replace(";; A bar that sweeps across the display.", ";; A bar that sweeps across the display, twice as fast.").replace("(i32.const 6)", "(i32.const 5)")
+    NEW_PROGRAM_SOURCE
+        .replace(";; A bar that sweeps across the display.", ";; A bar that sweeps across the display, twice as fast.")
+        .replace("(i32.add (global.get ${'$'}x) (i32.const 1))", "(i32.add (global.get ${'$'}x) (i32.const 2))")
 
 @OptIn(ExperimentalTestApi::class)
 class ProgramsScreenTest {
@@ -98,6 +102,7 @@ class ProgramsScreenTest {
                     singleOf(::ProgramLibrary)
                     singleOf(::DashboardManager)
                     singleOf(::StreamManager)
+                    singleOf(::RunStore)
                     single { ProgramAssistant { model } }
                 },
             )
@@ -129,7 +134,8 @@ class ProgramsScreenTest {
             show()
             await("Ripple")
             onNodeWithText("None yet. Start a new one, or copy an example and change it.").assertIsDisplayed()
-            onNodeWithText("Shown by the Badge Program dashboard").assertIsDisplayed()
+            onNodeWithText("No badge selected").assertIsDisplayed()
+            onNodeWithText("Select your badge in the settings of the Dashboard tab.").assertIsDisplayed()
 
             onNodeWithContentDescription("Copy Life").performClick()
             await("Code")
@@ -157,34 +163,37 @@ class ProgramsScreenTest {
     @Test
     fun showsWhereAProgramIsWrongAndKeepsWhatWasTyped() =
         runComposeUiTest {
-            val library = koin().get<ProgramLibrary>()
+            val koin = koin()
+            val library = koin.get<ProgramLibrary>()
+            val streamManager = koin.get<StreamManager>()
             val program = runBlocking { library.create() }
             show()
             await("New program")
             onNodeWithText("New program").performClick()
             await("Runs on the badge at 20")
-            // There is no badge to send to
-            onNodeWithText("Send to badge").assertIsNotEnabled()
-            onNodeWithText("No badge is connected", substring = true).assertIsDisplayed()
+            // There is no badge to store the program on
+            onNodeWithText("Run on badge").assertIsNotEnabled()
+            onNodeWithText("No badge selected").assertIsDisplayed()
 
             val code = hasSetTextAction() and hasText("(module", substring = true)
             onNode(code).performTextReplacement(NEW_PROGRAM_SOURCE.replace("i32.rem_u", "i32.remainder"))
-            await("Line 10, column 20: unknown instruction i32.remainder.")
-            onNodeWithText("Send to badge").assertIsNotEnabled()
+            await("Line 15, column 21: unknown instruction i32.remainder.")
+            onNodeWithText("Run on badge").assertIsNotEnabled()
             screenshot("editor-error")
 
             onNode(code).performTextReplacement(NEW_PROGRAM_SOURCE.replace("(i32.const 44)", "(i32.const 0)"))
             await("Fails after 0 ms")
-            onNodeWithText("Send to badge").assertIsNotEnabled()
+            onNodeWithText("Run on badge").assertIsNotEnabled()
 
             onNodeWithText("Name").performTextReplacement("Sweep")
             onNode(code).performTextReplacement(BOUNCE)
             await("Runs on the badge at 20")
             waitUntil(timeoutMillis = 5_000) { library.find(program.id)?.let { it.source == BOUNCE && it.name == "Sweep" } == true }
 
-            onNodeWithText("Show on dashboard").performClick()
-            await("On the dashboard")
-            assertEquals(program.id, runBlocking { library.selectedId.first() })
+            onNodeWithText("Stream from app").performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { runBlocking { library.selectedId.first() } == program.id }
+            assertEquals(BOUNCE, runBlocking { library.shownSource.first() })
+            assertFalse(streamManager.paused.value)
         }
 
     @Test
@@ -260,17 +269,16 @@ class ProgramsScreenTest {
             onNodeWithText("Generate").performClick()
             await("The bar now sweeps across twice as fast.")
             await("3 steps, 7500 tokens")
-            await("Compiler: unknown instruction i32.mod_u (line 10)")
-            await("The program runs on the simulated badge")
+            await("Line 15, column 21: unknown instruction i32.mod_u.")
+            await("Finished, the program works")
             await(";; A bar that sweeps across the display, twice as fast.")
-            onNodeWithText("Undo AI changes").performScrollTo()
+            onNodeWithText("Undo AI change").performScrollTo()
             screenshot("assistant")
             waitUntil(timeoutMillis = 5_000) { library.find(program.id)?.source == BOUNCE }
             // Nothing went to a badge: there is none, and the assistant has no way to send
             assertTrue(engine.recordedWrites.isEmpty())
 
-            onNodeWithText("Undo AI changes").performClick()
-            await("Back to the program from before.")
+            onNodeWithText("Undo AI change").performClick()
             waitUntil(timeoutMillis = 5_000) { library.find(program.id)?.source == NEW_PROGRAM_SOURCE }
         }
 }
