@@ -132,6 +132,7 @@ fun ProgramsScreen(
             } else {
                 // What the assistant did to a program that is gone for good is not kept
                 runs.forgetAllBut(library.all.first().map { it.id }.toSet())
+                assistant.forgetMissingPrograms()
             }
         }
     }

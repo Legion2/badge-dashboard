@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,6 +103,16 @@ class ProgramAssistant(
 
     /** The conversation about the program [programId]. It goes on when the editor is left, and is the same one when it is opened again. */
     fun session(programId: String): AssistantSession = sessions.getOrPut(programId) { AssistantSession(programId, this, library, runs, coroutineScope) }
+
+    /**
+     * Lets go of the conversations of programs that no longer exist. The programs keep their history in
+     * the [RunStore] alone, so the map would otherwise hold a session for every program ever opened. A
+     * session the editor still shows goes on working, and a run under way still ends and keeps its draft.
+     */
+    suspend fun forgetMissingPrograms() {
+        val existing = library.all.first().map { it.id }.toSet()
+        sessions.keys.retainAll(existing)
+    }
 
     private val library: ProgramLibrary by inject()
     private val runs: RunStore by inject()
