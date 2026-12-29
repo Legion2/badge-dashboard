@@ -21,10 +21,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.bluefalcon.core.BlueFalconEngine
+import io.github.legion2.badge_dashboard.ai.DEFAULT_MODEL
 import io.github.legion2.badge_dashboard.ai.ProgramAssistant
 import io.github.legion2.badge_dashboard.ai.ScriptedModel
 import io.github.legion2.badge_dashboard.data.AudioInput
@@ -280,5 +282,26 @@ class ProgramsScreenTest {
 
             onNodeWithText("Undo AI change").performClick()
             waitUntil(timeoutMillis = 5_000) { library.find(program.id)?.source == NEW_PROGRAM_SOURCE }
+        }
+
+    @Test
+    fun theModelNameIsStoredWhenTheFieldIsDone() =
+        runComposeUiTest {
+            val koin = koin()
+            val assistant = koin.get<ProgramAssistant>()
+            setContent { Box(Modifier.size(412.dp, 760.dp).testTag("screen")) { App() } }
+            await("Select Dashboard")
+            onNodeWithContentDescription("Settings").performClick()
+            await("AI Assistant")
+            onNodeWithText("AI Assistant").performScrollTo()
+            await(DEFAULT_MODEL)
+            onNode(hasSetTextAction() and hasText(DEFAULT_MODEL)).performScrollTo().performTextReplacement("someone/model")
+            // Typing does not write the setting yet
+            Thread.sleep(500)
+            waitForIdle()
+            assertEquals(DEFAULT_MODEL, assistant.modelId())
+            // Done stores it
+            onNode(hasSetTextAction() and hasText("someone/model")).performImeAction()
+            waitUntil(timeoutMillis = 5_000) { assistant.modelId() == "someone/model" }
         }
 }

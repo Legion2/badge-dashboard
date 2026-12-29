@@ -1,6 +1,10 @@
 package io.github.legion2.badge_dashboard
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -443,13 +447,26 @@ private fun AssistantSettings(assistant: ProgramAssistant = koinInject()) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp),
         )
+        // The name is stored once the field is left or Done is pressed, not on every keystroke
+        var typed by remember { mutableStateOf(model) }
+        var editing by remember { mutableStateOf(false) }
+        fun store() {
+            if (typed != model) scope.launch { assistant.setModel(typed) }
+        }
+        LaunchedEffect(model) { if (!editing) typed = model }
         TextField(
-            value = model,
-            onValueChange = { scope.launch { assistant.setModel(it) } },
+            value = typed,
+            onValueChange = { typed = it },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { store() }),
             label = { Text("Model") },
             supportingText = { Text("The name of a model at OpenRouter that can call tools. Empty for $DEFAULT_MODEL.") },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier =
+                Modifier.fillMaxWidth().padding(top = 8.dp).onFocusChanged { state ->
+                    if (editing && !state.isFocused) store()
+                    editing = state.isFocused
+                },
         )
     }
 }
