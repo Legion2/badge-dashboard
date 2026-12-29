@@ -2,7 +2,6 @@ package io.github.legion2.badge_dashboard.data
 
 import dev.bluefalcon.core.BlueFalconEngine
 import dev.bluefalcon.core.BluetoothCharacteristic
-import dev.bluefalcon.core.BluetoothCharacteristic
 import dev.bluefalcon.core.BluetoothPeripheralState
 import dev.bluefalcon.core.CharacteristicWriteResult
 import dev.bluefalcon.core.CharacteristicWriteType
