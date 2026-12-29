@@ -97,23 +97,48 @@ class StreamManagerTest {
     private fun report(stage: Int, wasm: ByteArray): ByteArray =
         ("P1$stage" + "0000" + crc32(wasm).toString(16).padStart(8, '0')).encodeToByteArray()
 
-    /** A connected badge whose Software Revision String answers with [answer]. */
-    private fun connectedBadge(answer: () -> ByteArray?) {
+    /**
+     * A connected badge whose Software Revision String answers with [answer]. Like Android, the two services
+     * report their characteristics one after the other, never together: [informationFirst] picks whether
+     * the Device Information service with the report comes first or the program service with the write.
+     */
+    private fun connectedBadge(
+        informationFirst: Boolean = false,
+        answer: () -> ByteArray?,
+    ) {
         val write = FakeBluetoothCharacteristic(uuid = CHARACTERISTIC_UUID)
         val revision = FakeBluetoothCharacteristic(uuid = SOFTWARE_REVISION_UUID)
-        val service = FakeBluetoothService(uuid = SERVICE_UUID, characteristics = listOf(write, revision))
+        val programService = FakeBluetoothService(uuid = SERVICE_UUID, characteristics = listOf(write))
+        val informationService = FakeBluetoothService(uuid = DEVICE_INFORMATION_UUID, characteristics = listOf(revision))
         val rawPeripheral =
             FakeBluetoothPeripheral(
                 name = "Test Badge",
                 uuid = badgeUuid,
-                services = listOf(service),
-                characteristics = listOf(write, revision),
+                services = listOf(programService, informationService),
+                characteristics = listOf(write),
             )
         engine.peripheralsFlow.value = setOf(rawPeripheral)
         engine.onConnect = { peripheral ->
             engine.connectionStateUpdatesFlow.emit(ConnectionStateUpdate(peripheral, BluetoothPeripheralState.Connected))
             engine.serviceDiscoveryUpdatesFlow.emit(ServiceDiscoveryUpdate(peripheral, ServiceDiscoveryPhase.ServicesDiscovered))
-            engine.serviceDiscoveryUpdatesFlow.emit(ServiceDiscoveryUpdate(peripheral, ServiceDiscoveryPhase.CharacteristicsDiscovered, service))
+            if (informationFirst) {
+                rawPeripheral.characteristics = listOf(revision)
+                engine.serviceDiscoveryUpdatesFlow.emit(
+                    ServiceDiscoveryUpdate(peripheral, ServiceDiscoveryPhase.CharacteristicsDiscovered, informationService),
+                )
+                rawPeripheral.characteristics = listOf(write, revision)
+                engine.serviceDiscoveryUpdatesFlow.emit(
+                    ServiceDiscoveryUpdate(peripheral, ServiceDiscoveryPhase.CharacteristicsDiscovered, programService),
+                )
+            } else {
+                engine.serviceDiscoveryUpdatesFlow.emit(
+                    ServiceDiscoveryUpdate(peripheral, ServiceDiscoveryPhase.CharacteristicsDiscovered, programService),
+                )
+                rawPeripheral.characteristics = listOf(write, revision)
+                engine.serviceDiscoveryUpdatesFlow.emit(
+                    ServiceDiscoveryUpdate(peripheral, ServiceDiscoveryPhase.CharacteristicsDiscovered, informationService),
+                )
+            }
         }
         engine.readHandler = { _, characteristic -> if (characteristic.uuid == SOFTWARE_REVISION_UUID) answer() else null }
     }
@@ -177,6 +202,22 @@ class StreamManagerTest {
             engine.serviceDiscoveryUpdatesFlow.emit(
                 ServiceDiscoveryUpdate(rawPeripheral, ServiceDiscoveryPhase.CharacteristicsDiscovered, informationService),
             )
+
+            val running = withTimeout(15.seconds) { streamManager.shows.first { it is BadgeShows.Running } }
+            assertIs<BadgeShows.Running>(running)
+            assertEquals(program.id, running.program.id)
+            assertEquals(program.name, running.program.name)
+        }
+
+    @Test
+    fun aBadgeWhoseReportServiceArrivesFirstIsReadAllTheSame() = runBlocking<Unit> {
+            val wasm = compileWat(NEW_PROGRAM_SOURCE).wasm
+            connectedBadge(informationFirst = true) { report(3, wasm) }
+            val streamManager = get<StreamManager>()
+            val library = get<ProgramLibrary>()
+            val program = library.create()
+            streamManager.paused.value = true
+            streamManager.setTargets(setOf(badgeUuid))
 
             val running = withTimeout(15.seconds) { streamManager.shows.first { it is BadgeShows.Running } }
             assertIs<BadgeShows.Running>(running)
