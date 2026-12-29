@@ -193,17 +193,11 @@ class BLE : KoinComponent {
     ): UploadResult {
         val characteristic =
             peripheral.characteristics[CHARACTERISTIC_UUID] ?: return UploadResult.Failed("The badge is not connected.")
-        val report = peripheral.characteristics[SOFTWARE_REVISION_UUID]
         val link =
             object : ProgramLink {
                 override suspend fun write(packet: ByteArray) = writeChunkOrThrow(peripheral, characteristic, packet)
 
-                override suspend fun readReport(): String? =
-                    report?.let {
-                        withTimeoutOrNull(3.seconds) {
-                            (blueFalcon.readCharacteristic(peripheral.peripheral, it) as? CharacteristicReadResult.Success)?.value?.decodeToString()
-                        }
-                    }
+                override suspend fun readReport(): String? = readReportText(peripheral)
             }
         return sendMutex.withLock {
             try {
@@ -220,20 +214,26 @@ class BLE : KoinComponent {
      * [BadgeReport.Unsupported] if its firmware has no such report.
      */
     suspend fun readProgramReport(peripheral: Peripheral): BadgeReport {
-        val known = peripheral.characteristics[SOFTWARE_REVISION_UUID] ?: return BadgeReport.Unsupported
-        val characteristic = peripheral.peripheral.characteristics.firstOrNull { it.uuid == known.uuid } ?: known
-        val text =
-            sendMutex.withLock {
-                try {
-                    withTimeoutOrNull(3.seconds) {
-                        (blueFalcon.readCharacteristic(peripheral.peripheral, characteristic) as? CharacteristicReadResult.Success)?.value?.decodeToString()
-                    }
-                } catch (cause: RuntimeException) {
-                    if (cause is CancellationException) throw cause
-                    null
-                }
-            } ?: return BadgeReport.Unanswered
+        if (peripheral.characteristics[SOFTWARE_REVISION_UUID] == null) return BadgeReport.Unsupported
+        val text = sendMutex.withLock { readReportText(peripheral) } ?: return BadgeReport.Unanswered
         return parseProgramReport(text)?.let { BadgeReport.Line(it.stage, it.crc) } ?: BadgeReport.Unsupported
+    }
+
+    /**
+     * Reads the Software Revision String of the badge, without taking [sendMutex]: the caller holds it.
+     * The characteristic of the last service discovery is the one the engine accepts.
+     */
+    private suspend fun readReportText(peripheral: Peripheral): String? {
+        val known = peripheral.characteristics[SOFTWARE_REVISION_UUID] ?: return null
+        val current = peripheral.peripheral.characteristics.firstOrNull { it.uuid == known.uuid } ?: known
+        return try {
+            withTimeoutOrNull(3.seconds) {
+                (blueFalcon.readCharacteristic(peripheral.peripheral, current) as? CharacteristicReadResult.Success)?.value?.decodeToString()
+            }
+        } catch (cause: RuntimeException) {
+            if (cause is CancellationException) throw cause
+            null
+        }
     }
 
     private suspend fun writeChunkOrThrow(
