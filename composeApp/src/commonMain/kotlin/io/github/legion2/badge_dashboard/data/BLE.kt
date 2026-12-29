@@ -6,10 +6,12 @@ import dev.bluefalcon.core.BluetoothCharacteristic
 import dev.bluefalcon.core.BluetoothPeripheral
 import dev.bluefalcon.core.BluetoothPeripheralState
 import dev.bluefalcon.core.BluetoothService
+import dev.bluefalcon.core.CharacteristicReadResult
 import dev.bluefalcon.core.CharacteristicWriteResult
 import dev.bluefalcon.core.CharacteristicWriteType
 import dev.bluefalcon.core.ServiceDiscoveryPhase
 import dev.bluefalcon.core.Uuid
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -26,6 +28,10 @@ import kotlin.time.Duration.Companion.seconds
 
 internal val SERVICE_UUID = uuidFromString("0000FEE0-0000-1000-8000-00805F9B34FB")
 internal val CHARACTERISTIC_UUID = uuidFromString("0000FEE1-0000-1000-8000-00805F9B34FB")
+
+/** Device Information, whose Software Revision String reports on the program a badge was sent. */
+internal val DEVICE_INFORMATION_UUID = uuidFromString("0000180A-0000-1000-8000-00805F9B34FB")
+internal val SOFTWARE_REVISION_UUID = uuidFromString("00002A28-0000-1000-8000-00805F9B34FB")
 
 data class Peripheral(
     val name: String?,
@@ -59,7 +65,10 @@ class BLE : KoinComponent {
                         peripheralIsConnected.update {
                             it + (update.peripheral.uuid to true)
                         }
-                        blueFalcon.discoverServices(update.peripheral, serviceUUIDs = listOf(SERVICE_UUID))
+                        blueFalcon.discoverServices(
+                            update.peripheral,
+                            serviceUUIDs = listOf(SERVICE_UUID, DEVICE_INFORMATION_UUID),
+                        )
                     }
 
                     BluetoothPeripheralState.Disconnected -> {
@@ -81,8 +90,7 @@ class BLE : KoinComponent {
                             it + (update.peripheral.uuid to services)
                         }
 
-                        val service = services[SERVICE_UUID]
-                        if (service != null) {
+                        listOfNotNull(services[SERVICE_UUID], services[DEVICE_INFORMATION_UUID]).forEach { service ->
                             blueFalcon.discoverCharacteristics(update.peripheral, service)
                         }
                     }
@@ -90,7 +98,7 @@ class BLE : KoinComponent {
                     ServiceDiscoveryPhase.CharacteristicsDiscovered -> {
                         val characteristics = update.peripheral.characteristics.associateBy { it.uuid }
                         characteristicsOfServicePerPeripheral.update {
-                            it + (update.peripheral.uuid to characteristics)
+                            it + (update.peripheral.uuid to it[update.peripheral.uuid].orEmpty() + characteristics)
                         }
                     }
                 }
@@ -170,6 +178,39 @@ class BLE : KoinComponent {
                         dataWithPadding.toUByteArray().asByteArray(),
                     )
                 }
+            }
+        }
+    }
+
+    /**
+     * Sends a program to the badge and waits for the badge to report on it. Frames are held back meanwhile,
+     * because the badge would show them instead of the program.
+     */
+    suspend fun sendProgram(
+        wasm: ByteArray,
+        peripheral: Peripheral,
+        onProgress: (Float) -> Unit = {},
+    ): UploadResult {
+        val characteristic =
+            peripheral.characteristics[CHARACTERISTIC_UUID] ?: return UploadResult.Failed("The badge is not connected.")
+        val report = peripheral.characteristics[SOFTWARE_REVISION_UUID]
+        val link =
+            object : ProgramLink {
+                override suspend fun write(packet: ByteArray) = writeChunkOrThrow(peripheral, characteristic, packet)
+
+                override suspend fun readReport(): String? =
+                    report?.let {
+                        withTimeoutOrNull(3.seconds) {
+                            (blueFalcon.readCharacteristic(peripheral.peripheral, it) as? CharacteristicReadResult.Success)?.value?.decodeToString()
+                        }
+                    }
+            }
+        return sendMutex.withLock {
+            try {
+                uploadProgram(wasm, link, onProgress = onProgress)
+            } catch (cause: RuntimeException) {
+                if (cause is CancellationException) throw cause
+                UploadResult.Failed("Sending failed: the connection to the badge was lost.")
             }
         }
     }

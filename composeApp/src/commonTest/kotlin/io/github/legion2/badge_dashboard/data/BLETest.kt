@@ -104,7 +104,7 @@ class BLETest {
             advanceUntilIdle()
 
             assertEquals(
-                listOf("badge-2" to listOf(SERVICE_UUID)),
+                listOf("badge-2" to listOf(SERVICE_UUID, DEVICE_INFORMATION_UUID)),
                 engine.discoveredServiceRequests,
             )
 
