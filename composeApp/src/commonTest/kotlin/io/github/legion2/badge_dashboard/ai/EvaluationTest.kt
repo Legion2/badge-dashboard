@@ -17,6 +17,22 @@ private val TOO_MANY_FUNCTIONS: String =
         append("  (func (export \"frame\") (param \$t i32)\n    (call \$set (i32.const 3) (i32.const 5) (call \$helper39))))\n")
     }
 
+/** Lights every LED of the display in every frame. */
+private const val ALL_LIT =
+    """(module
+  (import "badge" "set" (func ${'$'}set (param i32 i32 i32)))
+  (func (export "frame") (param ${'$'}t i32)
+    (local ${'$'}x i32) (local ${'$'}y i32)
+    (loop ${'$'}rows
+      (local.set ${'$'}x (i32.const 0))
+      (loop ${'$'}cols
+        (call ${'$'}set (local.get ${'$'}x) (local.get ${'$'}y) (i32.const 1))
+        (br_if ${'$'}cols (i32.lt_u
+          (local.tee ${'$'}x (i32.add (local.get ${'$'}x) (i32.const 1))) (i32.const 44))))
+      (br_if ${'$'}rows (i32.lt_u
+        (local.tee ${'$'}y (i32.add (local.get ${'$'}y) (i32.const 1))) (i32.const 11))))))
+"""
+
 /** A program that does not compile: an instruction the badge does not have. */
 private val UNKNOWN_INSTRUCTION: String =
     """(module
@@ -58,6 +74,17 @@ class EvaluationTest {
         assertTrue(evaluation.lines().first().startsWith("Runs on the badge at"), evaluation.lines().first())
         val problem = evaluation.knownProblem()
         assertEquals("At ${evaluation.report?.moduleBytes} bytes it is too large for the badge's memory.", problem)
+    }
+
+    @Test
+    fun everyLedLitInEveryFrameIsNotedAsAHint() {
+        val evaluation = evaluate(ALL_LIT)
+        assertTrue(evaluation.passed, evaluation.describe())
+        assertEquals(201, evaluation.motion?.frames, evaluation.describe())
+        assertEquals(201, evaluation.motion?.full, evaluation.describe())
+        // The same notice is given whether or not the picture changes
+        assertEquals(listOf("Every LED is lit in every frame, so nothing can be made out."), evaluation.hints, evaluation.describe())
+        assertTrue("HINT: Every LED is lit in every frame" in evaluation.describe(), evaluation.describe())
     }
 
     @Test
