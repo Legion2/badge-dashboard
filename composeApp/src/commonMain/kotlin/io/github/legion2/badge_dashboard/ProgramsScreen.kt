@@ -78,6 +78,7 @@ import io.github.legion2.badge_dashboard.data.kept
 import io.github.legion2.badge_dashboard.data.relation
 import io.github.legion2.badge_dashboard.data.Program
 import io.github.legion2.badge_dashboard.data.ProgramLibrary
+import io.github.legion2.badge_dashboard.data.RunStore
 import io.github.legion2.badge_dashboard.data.StreamManager
 import io.github.legion2.badge_dashboard.data.UploadResult
 import io.github.legion2.badge_dashboard.wasm.ProgramReport
@@ -87,6 +88,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
@@ -110,6 +112,7 @@ fun ProgramsScreen(
     library: ProgramLibrary = koinInject(),
     streamManager: StreamManager = koinInject(),
     assistant: ProgramAssistant = koinInject(),
+    runs: RunStore = koinInject(),
 ) {
     val scope = rememberCoroutineScope()
     val programs by library.all.collectAsState(emptyList())
@@ -124,7 +127,12 @@ fun ProgramsScreen(
         scope.launch {
             library.delete(program.id)
             val answer = snackbar.showSnackbar("Deleted \"${program.name}\"", actionLabel = "Undo", duration = SnackbarDuration.Long)
-            if (answer == SnackbarResult.ActionPerformed) library.restore(program, index)
+            if (answer == SnackbarResult.ActionPerformed) {
+                library.restore(program, index)
+            } else {
+                // What the assistant did to a program that is gone for good is not kept
+                runs.forgetAllBut(library.all.first().map { it.id }.toSet())
+            }
         }
     }
 
