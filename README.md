@@ -13,6 +13,7 @@ Show stats from different source on badge
 | Orientation sensor (cube, water wave, Tetris) | ✅ | ❌ stub | ❌ stub | ❌ stub | ❌ | ❌ |
 | Step counter | ✅ | ❌ always 0 | ❌ always 0 | ❌ always 0 | ❌ | ❌ |
 | Keeps streaming in the background | ✅ foreground service | ❌ | ✅ while the window is open | ⚠️ while the window is open | ❌ | ❌ |
+| Simulate badge programs (WebAssembly) | ⚠️ | ⚠️ | ✅ tests only | ⚠️ | ⚠️ | ❌ |
 | Settings survive a restart | ✅ | ⚠️ | ✅ | ⚠️ | ❌ | ❌ |
 
 ✅ implemented, ⚠️ code exists but it has not been run, ❌ missing. Dashboards that need a missing
@@ -47,6 +48,24 @@ for the code:
 To pair again after the badge forgot its devices (`UNPAIR` on the display), first remove
 "LED Badge Magic" from the Bluetooth settings of the phone or computer. Until a device is paired
 the badge drops the connection after 30 seconds, which the app shows as a reconnect loop.
+
+### Badge programs
+
+Badge firmware with a WebAssembly runtime (https://github.com/iceychris/badgemagic-firmware/pull/7)
+runs animations on the badge itself. The app can simulate such a program before it goes on a badge:
+
+1. Open the settings and paste the module as Base64 under "Badge Program" (`base64 < program.wasm`),
+   or pick one of the examples.
+2. The app reports what the badge would do: whether it accepts the program, how long the slowest
+   frame takes, how much fuel it uses and the frame rate that results.
+3. Select the "Badge Program" dashboard to watch it at that frame rate.
+
+The simulator is a small interpreter in `composeApp/src/commonMain/.../wasm`. It applies the
+firmware's limits and charges fuel as the firmware does; its tests compare it frame by frame with
+recordings of the firmware's interpreter. Frame times are estimates fitted to measurements on one
+badge. Whether a program fits the badge's memory is only estimated from its size. The simulator is
+stricter than the badge in some places: it has no tables, no indirect calls and no bulk memory
+instructions.
 
 ## Project structure
 

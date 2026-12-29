@@ -84,6 +84,7 @@ fun App(
     val gitHubUser by dashboardManager.githubUser.collectAsState("")
     val grafanaPanelUrl by dashboardManager.grafanaPanelUrl.collectAsState("")
     val grafanaPanelName by dashboardManager.grafanaPanelName.collectAsState("")
+    val badgeProgram by dashboardManager.badgeProgram.collectAsState("")
 
     var showSettingsSheet by remember { mutableStateOf(false) }
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
@@ -193,6 +194,12 @@ fun App(
                                 dashboardManager.setGrafanaPanelName(it)
                             }
                         },
+                        badgeProgram = badgeProgram,
+                        onBadgeProgramChange = {
+                            coroutineScope.launch {
+                                dashboardManager.setBadgeProgram(it)
+                            }
+                        },
                         audioInput = audioInput,
                         isScanning = isScanning,
                         onStartScan = { ble.startScan() },
@@ -225,6 +232,8 @@ private fun SettingsContent(
     grafanaPanelName: String,
     onGrafanaPanelUrlChange: (String) -> Unit,
     onGrafanaPanelNameChange: (String) -> Unit,
+    badgeProgram: String,
+    onBadgeProgramChange: (String) -> Unit,
     audioInput: AudioInput,
     isScanning: Boolean,
     onStartScan: () -> Unit,
@@ -296,6 +305,27 @@ private fun SettingsContent(
                         grafanaPanelName = grafanaPanelName,
                         onGrafanaPanelUrlChange = onGrafanaPanelUrlChange,
                         onGrafanaPanelNameChange = onGrafanaPanelNameChange,
+                    )
+                }
+            }
+        }
+
+        // Badge Program Section
+        item {
+            Text(
+                "Badge Program",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    BadgeProgramTab(
+                        program = badgeProgram,
+                        onProgramChange = onBadgeProgramChange,
                     )
                 }
             }
