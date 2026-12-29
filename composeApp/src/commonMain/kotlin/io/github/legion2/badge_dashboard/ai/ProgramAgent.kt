@@ -202,6 +202,8 @@ private fun size(messages: List<Message>) =
                 is MessagePart.Text -> it.text.length
                 is MessagePart.Tool.Call -> it.args.length
                 is MessagePart.Tool.Result -> it.output.length
+                // Thoughts stay in the conversation that is sent again, so they take up room as well
+                is MessagePart.Reasoning -> (it.content + it.summary.orEmpty()).sumOf(String::length)
                 else -> 0
             }
         }
