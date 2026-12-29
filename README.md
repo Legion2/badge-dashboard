@@ -54,23 +54,42 @@ the badge drops the connection after 30 seconds, which the app shows as a reconn
 Badge firmware with a WebAssembly runtime (https://github.com/iceychris/badgemagic-firmware/pull/7)
 runs animations on the badge itself. The Programs tab is where they are written and tried:
 
-1. The list shows your programs and three examples. The plus button starts a new program, and
-   any program, also an example, can be copied as a starting point. Deleting can be undone.
+1. The list shows your programs and four examples (Ripple, Life, Rain and Snake). The plus button
+   starts a new program with a blank one that sweeps a bar across the display, and any program,
+   also an example, can be copied as a starting point. Deleting can be undone.
 2. A program is WebAssembly in its text format. The app compiles it as you type and reports what
    the badge would do: where the text is wrong, whether the badge accepts the program, how long
    the slowest frame takes, how much fuel it uses and the frame rate that results. The preview
-   plays it at that frame rate.
-3. "Send to badge" stores the program on the badges selected in the settings, which needs firmware
-   with the program upload. The badge checks the program and reports back whether it runs.
-   Afterwards the app holds its dashboards back until you resume them, because the badge shows a
-   frame it is sent instead of its program.
-4. "Show on dashboard" makes it the program of the "Badge Program" dashboard.
+   plays the draft with the badge's frame times, and says under itself that it is only a preview.
+   A hint warns when the frames look odd for an animation: never lit, every LED lit, the picture
+   never changes or stops changing, frames that are dark, steps that are uneven because they are
+   derived from the time instead of counted in frames.
+3. Nothing of a draft reaches a badge on its own. The editor has two buttons:
+   "Run on badge" stores the program on the badges selected in the settings, which needs firmware
+   with the program upload. The badge checks the program, plays it by itself without the app, and
+   reports back whether it runs; the app then holds its dashboards back until you press
+   "Stream dashboards again", because the badge shows a frame it is sent instead of its program.
+   "Stream from app" plays the program in the app and sends each frame over Bluetooth, which stops
+   when the app or the connection does and can skip frames. Both replace the other on the display.
+4. The status card says what the badge really does: running a program on the badge itself,
+   streaming frames from this app, not connected, no badge selected, or nothing that can be told.
+   On a badge whose firmware reports its state, the card says which program the badge keeps as
+   the badge names it by its checksum, and whether the program in the editor is that version.
 5. With an OpenRouter API key entered in the settings, a program can be written or changed from
    a description. A model writes it, sees what the compiler and the simulated badge make of it,
    and corrects it until it runs or a limit of steps, tokens or time is reached. It cannot send
-   anything to the badge. The request, the program and its test results go to OpenRouter and the
-   model's provider. The key is kept encrypted through the Android Keystore on Android, in a file
-   only your user can read on the desktop, and with the app's settings on iOS.
+   anything to the badge. What it does is shown step by step: what you asked, what it thought and
+   said, every tool it used in plain words with the program or change and the check result, and
+   why the run ended (finished, step, token or time limit, stuck, stopped, or the model could not
+   be reached). The conversation can go on with feedback in your own words, "Fix this" hands the
+   problem the check found to the model, "Start over" tries again from nothing, what you type
+   while the model works is passed on with its next step, and "Undo AI change" puts the program
+   back as it was before the last run. The runs of a program are kept with it, cut down to a size
+   that stays small, so that a run that went wrong can be looked at later, and "Copy log" puts
+   them on the clipboard together with the program for a bug report. The request, the program and
+   its test results go to OpenRouter and the model's provider; the key is never part of what is
+   kept. The key is kept encrypted through the Android Keystore on Android, in a file only your
+   user can read on the desktop, and with the app's settings on iOS.
 
 The compiler in `composeApp/src/commonMain/.../wasm/Wat.kt` covers the integers-only subset the
 badge runs and is tested to produce the same bytes as wabt's `wat2wasm` for the firmware's programs.
