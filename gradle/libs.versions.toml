@@ -22,6 +22,7 @@ kotlinxDatetime = "0.9.1"
 kotlinxSerializationJson = "1.13.0"
 koin-bom = "4.2.2"
 ktor = "3.6.3"
+koog = "1.5.0"
 
 [libraries]
 blue-falcon-core = { module = "dev.bluefalcon:blue-falcon-core", version.ref = "blueFalcon" }
@@ -67,6 +68,8 @@ ktor-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 ktor-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
 ktor-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
 ktor-js = { module = "io.ktor:ktor-client-js", version.ref = "ktor" }
+koog-openrouter = { module = "ai.koog:prompt-executor-openrouter-client", version.ref = "koog" }
+koog-http-ktor = { module = "ai.koog:http-client-ktor", version.ref = "koog" }
 ktor-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 
 [plugins]
