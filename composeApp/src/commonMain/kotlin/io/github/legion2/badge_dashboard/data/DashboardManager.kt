@@ -1,5 +1,6 @@
 package io.github.legion2.badge_dashboard.data
 
+import io.github.legion2.badge_dashboard.dashboard.BadgeProgramDashboard
 import io.github.legion2.badge_dashboard.dashboard.BouncingBallDashboard
 import io.github.legion2.badge_dashboard.dashboard.ConwayDashboard
 import io.github.legion2.badge_dashboard.dashboard.Cube3DDashboard
@@ -18,6 +19,8 @@ import io.github.legion2.badge_dashboard.dashboard.TimeDashboard
 import io.github.legion2.badge_dashboard.dashboard.Waterwave3DDashboard
 import io.github.legion2.badge_dashboard.sensors.OrientationSensor
 import io.github.legion2.badge_dashboard.sensors.StepCountSensor
+import io.github.legion2.badge_dashboard.wasm.ExamplePrograms
+import io.github.legion2.badge_dashboard.wasm.decodeProgram
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
@@ -40,6 +43,7 @@ private const val githubUserConfigKey = "github_user"
 private const val dashboardSelectionOverrideConfigKey = "dashboard_selection_override"
 private const val grafanaPanelUrlConfigKey = "grafana_panel_url"
 private const val grafanaPanelNameConfigKey = "grafana_panel_name"
+private const val badgeProgramConfigKey = "badge_program"
 
 class DashboardManager : KoinComponent {
     private val coroutineScope: CoroutineScope by inject()
@@ -52,6 +56,9 @@ class DashboardManager : KoinComponent {
     val dashboardSelectionOverride = config.getConfigAsFlow(dashboardSelectionOverrideConfigKey)
     val grafanaPanelUrl = config.getConfigAsFlow(grafanaPanelUrlConfigKey).map { it.orEmpty() }
     val grafanaPanelName = config.getConfigAsFlow(grafanaPanelNameConfigKey).map { it.orEmpty() }
+
+    /** The WebAssembly module to simulate, as Base64 text. */
+    val badgeProgram = config.getConfigAsFlow(badgeProgramConfigKey).map { it.orEmpty() }
 
     suspend fun setGitHubUser(user: String) {
         config.setConfig(githubUserConfigKey, user)
@@ -71,6 +78,10 @@ class DashboardManager : KoinComponent {
 
     suspend fun setGrafanaPanelName(name: String) {
         config.setConfig(grafanaPanelNameConfigKey, name)
+    }
+
+    suspend fun setBadgeProgram(program: String) {
+        config.setConfig(badgeProgramConfigKey, program)
     }
 
     private val httpClient =
@@ -102,6 +113,7 @@ class DashboardManager : KoinComponent {
             GitHubFollowersDashboard(config, httpClient, coroutineScope),
             ConwayDashboard(),
             SpectrumDashboard(audioInput),
+            BadgeProgramDashboard(badgeProgram.map { decodeProgram(it) ?: ExamplePrograms.ripple }),
         )
 
     val dashboards: Map<String, Flow<FullScreenBitMap>> =
