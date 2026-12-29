@@ -10,6 +10,7 @@ import io.github.legion2.badge_dashboard.data.AudioInput
 import io.github.legion2.badge_dashboard.data.BLE
 import io.github.legion2.badge_dashboard.data.BadgeShows
 import io.github.legion2.badge_dashboard.data.CHARACTERISTIC_UUID
+import io.github.legion2.badge_dashboard.data.DEVICE_INFORMATION_UUID
 import io.github.legion2.badge_dashboard.data.DashboardManager
 import io.github.legion2.badge_dashboard.data.FakeBlueFalconEngine
 import io.github.legion2.badge_dashboard.data.FakeBluetoothCharacteristic
@@ -132,6 +133,51 @@ class StreamManagerTest {
             withTimeout(15.seconds) { streamManager.shows.first { it == BadgeShows.NoProgram } }
 
             stage = 3
+            val running = withTimeout(15.seconds) { streamManager.shows.first { it is BadgeShows.Running } }
+            assertIs<BadgeShows.Running>(running)
+            assertEquals(program.id, running.program.id)
+            assertEquals(program.name, running.program.name)
+        }
+
+    @Test
+    fun aBadgeThatTellsItsReportOnlyInTheSecondServiceIsStillRead() = runBlocking<Unit> {
+            val wasm = compileWat(NEW_PROGRAM_SOURCE).wasm
+            val write = FakeBluetoothCharacteristic(uuid = CHARACTERISTIC_UUID)
+            val revision = FakeBluetoothCharacteristic(uuid = SOFTWARE_REVISION_UUID)
+            // Like Android, the two services report their characteristics one after the other
+            val programService = FakeBluetoothService(uuid = SERVICE_UUID, characteristics = listOf(write))
+            val informationService = FakeBluetoothService(uuid = DEVICE_INFORMATION_UUID, characteristics = listOf(revision))
+            val rawPeripheral =
+                FakeBluetoothPeripheral(
+                    name = "Test Badge",
+                    uuid = badgeUuid,
+                    services = listOf(programService, informationService),
+                    characteristics = listOf(write),
+                )
+            engine.peripheralsFlow.value = setOf(rawPeripheral)
+            engine.onConnect = { peripheral ->
+                engine.connectionStateUpdatesFlow.emit(ConnectionStateUpdate(peripheral, BluetoothPeripheralState.Connected))
+                engine.serviceDiscoveryUpdatesFlow.emit(ServiceDiscoveryUpdate(peripheral, ServiceDiscoveryPhase.ServicesDiscovered))
+                engine.serviceDiscoveryUpdatesFlow.emit(ServiceDiscoveryUpdate(peripheral, ServiceDiscoveryPhase.CharacteristicsDiscovered, programService))
+            }
+            engine.readHandler = { _, characteristic -> if (characteristic.uuid == SOFTWARE_REVISION_UUID) report(3, wasm) else null }
+            val streamManager = get<StreamManager>()
+            val library = get<ProgramLibrary>()
+            val program = library.create()
+            streamManager.paused.value = true
+            streamManager.setTargets(setOf(badgeUuid))
+
+            // The write service is there, so the badge is asked, but its report characteristic has not arrived yet
+            val unknown = withTimeout(15.seconds) { streamManager.shows.first { it is BadgeShows.CannotTell } }
+            assertIs<BadgeShows.CannotTell>(unknown)
+            assertTrue("does not report on programs" !in unknown.why, unknown.why)
+
+            // The report characteristic arrives in a second CharacteristicsDiscovered
+            rawPeripheral.characteristics = listOf(write, revision)
+            engine.serviceDiscoveryUpdatesFlow.emit(
+                ServiceDiscoveryUpdate(rawPeripheral, ServiceDiscoveryPhase.CharacteristicsDiscovered, informationService),
+            )
+
             val running = withTimeout(15.seconds) { streamManager.shows.first { it is BadgeShows.Running } }
             assertIs<BadgeShows.Running>(running)
             assertEquals(program.id, running.program.id)

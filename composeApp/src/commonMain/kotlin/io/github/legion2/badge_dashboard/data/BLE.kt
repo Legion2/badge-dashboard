@@ -40,7 +40,20 @@ data class Peripheral(
     val services: Map<Uuid, BluetoothService>,
     val characteristics: Map<Uuid, BluetoothCharacteristic>,
     val peripheral: BluetoothPeripheral,
+    /** The services whose characteristics have arrived, see [characteristicsDiscovered]. */
+    val servicesWithCharacteristics: Set<Uuid> = emptySet(),
 )
+
+/**
+ * True once every discovered service the app asked for has reported its characteristics. Android
+ * answers the two services one after the other, so in between a connected badge has only part of its
+ * characteristics and has not said yet whether its firmware reports on programs at all.
+ */
+val Peripheral.characteristicsDiscovered: Boolean
+    get() {
+        val asked = services.keys.filter { it == SERVICE_UUID || it == DEVICE_INFORMATION_UUID }
+        return asked.all { it in servicesWithCharacteristics }
+    }
 
 class BLE : KoinComponent {
     private val blueFalconEngine: BlueFalconEngine by inject()
@@ -54,6 +67,7 @@ class BLE : KoinComponent {
         MutableStateFlow(emptyMap<String, Map<Uuid, BluetoothService>>())
     private val characteristicsOfServicePerPeripheral =
         MutableStateFlow(emptyMap<String, Map<Uuid, BluetoothCharacteristic>>())
+    private val servicesWithCharacteristics = MutableStateFlow(emptyMap<String, Set<Uuid>>())
 
     val blueFalcon = BlueFalcon(blueFalconEngine)
 
@@ -100,6 +114,11 @@ class BLE : KoinComponent {
                         characteristicsOfServicePerPeripheral.update {
                             it + (update.peripheral.uuid to it[update.peripheral.uuid].orEmpty() + characteristics)
                         }
+                        update.service?.let { service ->
+                            servicesWithCharacteristics.update {
+                                it + (update.peripheral.uuid to it[update.peripheral.uuid].orEmpty() + service.uuid)
+                            }
+                        }
                     }
                 }
             }.launchIn(coroutineScope)
@@ -110,8 +129,9 @@ class BLE : KoinComponent {
             blueFalcon.peripherals,
             peripheralIsConnected,
             servicesOfPeripheral,
-            characteristicsOfServicePerPeripheral
-        ) { peripherals, isConnected, services, characteristics ->
+            characteristicsOfServicePerPeripheral,
+            servicesWithCharacteristics,
+        ) { peripherals, isConnected, services, characteristics, discovered ->
             peripherals.map { peripheral ->
                 Peripheral(
                     peripheral.name,
@@ -119,7 +139,8 @@ class BLE : KoinComponent {
                     isConnected[peripheral.uuid] ?: false,
                     services[peripheral.uuid].orEmpty(),
                     characteristics[peripheral.uuid].orEmpty(),
-                    peripheral
+                    peripheral,
+                    discovered[peripheral.uuid].orEmpty(),
                 )
             }
         }
@@ -136,6 +157,7 @@ class BLE : KoinComponent {
         peripheralIsConnected.update { emptyMap() }
         servicesOfPeripheral.update { emptyMap() }
         characteristicsOfServicePerPeripheral.update { emptyMap() }
+        servicesWithCharacteristics.update { emptyMap() }
         coroutineScope.launch {
             blueFalcon.stopScanning()
         }
@@ -211,10 +233,16 @@ class BLE : KoinComponent {
 
     /**
      * Asks the badge what it does with its program, between two frames.
-     * [BadgeReport.Unsupported] if its firmware has no such report.
+     *
+     * Android discovers the services one after the other, so a peripheral whose characteristics are not
+     * all there yet has not said whether its firmware reports on programs: that is [BadgeReport.NotRead]
+     * until the Device Information service is in, and [BadgeReport.Unsupported] only once it is and the
+     * characteristic is missing.
      */
     suspend fun readProgramReport(peripheral: Peripheral): BadgeReport {
-        if (peripheral.characteristics[SOFTWARE_REVISION_UUID] == null) return BadgeReport.Unsupported
+        if (peripheral.characteristics[SOFTWARE_REVISION_UUID] == null) {
+            return if (peripheral.characteristicsDiscovered) BadgeReport.Unsupported else BadgeReport.NotRead
+        }
         val text = sendMutex.withLock { readReportText(peripheral) } ?: return BadgeReport.Unanswered
         return parseProgramReport(text)?.let { BadgeReport.Line(it.stage, it.crc) } ?: BadgeReport.Unsupported
     }

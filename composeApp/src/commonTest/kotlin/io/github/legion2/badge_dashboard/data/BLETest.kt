@@ -377,6 +377,53 @@ class BLETest {
         }
 
     @Test
+    fun aReportCharacteristicThatHasNotArrivedYetIsNotOldFirmware() =
+        runTest(UnconfinedTestDispatcher()) {
+            val (ble, engine) = startBleWithFakeEngine(backgroundScope)
+            val characteristic = FakeBluetoothCharacteristic(uuid = CHARACTERISTIC_UUID)
+            val report = FakeBluetoothCharacteristic(uuid = SOFTWARE_REVISION_UUID)
+            val programService = FakeBluetoothService(uuid = SERVICE_UUID, characteristics = listOf(characteristic))
+            val informationService = FakeBluetoothService(uuid = DEVICE_INFORMATION_UUID, characteristics = listOf(report))
+            val rawPeripheral =
+                FakeBluetoothPeripheral(
+                    name = "LED Badge",
+                    uuid = "badge-10",
+                    services = listOf(programService, informationService),
+                    characteristics = listOf(characteristic),
+                )
+            engine.peripheralsFlow.value = setOf(rawPeripheral)
+            engine.connectionStateUpdatesFlow.emit(ConnectionStateUpdate(rawPeripheral, BluetoothPeripheralState.Connected))
+            advanceUntilIdle()
+            engine.serviceDiscoveryUpdatesFlow.emit(ServiceDiscoveryUpdate(rawPeripheral, ServiceDiscoveryPhase.ServicesDiscovered))
+            advanceUntilIdle()
+            // Android reports the characteristics of one service, and the other only later
+            engine.serviceDiscoveryUpdatesFlow.emit(
+                ServiceDiscoveryUpdate(rawPeripheral, ServiceDiscoveryPhase.CharacteristicsDiscovered, programService),
+            )
+            advanceUntilIdle()
+
+            val partial = ble.peripherals.first().single()
+            assertTrue(CHARACTERISTIC_UUID in partial.characteristics)
+            assertFalse(partial.characteristicsDiscovered)
+            assertEquals(BadgeReport.NotRead, ble.readProgramReport(partial))
+
+            rawPeripheral.characteristics = listOf(characteristic, report)
+            engine.serviceDiscoveryUpdatesFlow.emit(
+                ServiceDiscoveryUpdate(rawPeripheral, ServiceDiscoveryPhase.CharacteristicsDiscovered, informationService),
+            )
+            advanceUntilIdle()
+
+            val discovered = ble.peripherals.first().single()
+            assertTrue(discovered.characteristicsDiscovered)
+            val wasm = ByteArray(12) { it.toByte() }
+            engine.readHandler = { _, _ -> reportText(3, wasm).encodeToByteArray() }
+            assertEquals(BadgeReport.Line(3, crc32(wasm)), ble.readProgramReport(discovered))
+            // The characteristic is there and still gives no report: that is an old firmware
+            engine.readHandler = { _, _ -> "N/A".encodeToByteArray() }
+            assertEquals(BadgeReport.Unsupported, ble.readProgramReport(discovered))
+        }
+
+    @Test
     fun getTimeEncodesYearMonthDayAndTimeCorrectly() {
         // 2026-12-28T13:04:05Z -> year=2026 (0xEA), month=12 (0x0C), day=28 (0x1C), 13 (0x0D), 04 (0x04), 05 (0x05)
         val clock = FixedClock(Instant.parse("2026-12-28T13:04:05Z"))

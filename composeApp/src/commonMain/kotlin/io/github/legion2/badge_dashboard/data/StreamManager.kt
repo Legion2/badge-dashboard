@@ -100,7 +100,9 @@ class StreamManager : KoinComponent {
      */
     val reports: Flow<Map<String, BadgeReport>> =
         connectedTargets
-            .distinctUntilChangedBy { badges -> badges.map { it.uuid } }
+            // Also when the characteristics of a badge change: Android discovers its two services one after
+            // the other, and the report can only be read once the Device Information one is there.
+            .distinctUntilChangedBy { badges -> badges.map { badge -> badge.uuid to badge.characteristics.keys } }
             .transformLatest<List<Peripheral>, Map<String, BadgeReport>> { badges ->
                 emit(emptyMap())
                 while (badges.isNotEmpty()) {
