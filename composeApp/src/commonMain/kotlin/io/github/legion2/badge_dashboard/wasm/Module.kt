@@ -3,6 +3,8 @@ package io.github.legion2.badge_dashboard.wasm
 /** Why a module was refused before it ran. The message is meant for the person who wrote the program. */
 internal class Rejected(
     message: String,
+    /** The byte of the module the complaint is about, where that is known. */
+    val offset: Int? = null,
 ) : Exception(message)
 
 internal fun reject(message: String): Nothing = throw Rejected(message)

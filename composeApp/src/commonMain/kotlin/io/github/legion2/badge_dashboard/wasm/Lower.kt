@@ -158,7 +158,12 @@ private class Lowering(
             if (segmentStart < 0) segmentStart = ops.size
             segmentCost += gasCost(opcode)
             val emitted = ops.size
-            instruction(reader, opcode, locals)
+            val at = reader.position - 1
+            try {
+                instruction(reader, opcode, locals)
+            } catch (rejected: Rejected) {
+                throw Rejected(rejected.message ?: "rejected", at)
+            }
             if (ops.size != emitted + 1) error("instruction 0x${opcode.toString(16)} must lower to one instruction")
             if (isSegmentEnd(opcode)) {
                 gas[segmentStart] = segmentCost
