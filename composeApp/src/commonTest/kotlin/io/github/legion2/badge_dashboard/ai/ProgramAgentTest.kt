@@ -19,7 +19,7 @@ private const val GOOD =
     """(module
   (import "badge" "set" (func ${'$'}set (param i32 i32 i32)))
   (func (export "frame") (param ${'$'}t i32)
-    (call ${'$'}set (i32.and (i32.shr_u (local.get ${'$'}t) (i32.const 6)) (i32.const 31)) (i32.const 5) (i32.const 1))))
+    (call ${'$'}set (i32.and (i32.div_u (local.get ${'$'}t) (i32.const 50)) (i32.const 31)) (i32.const 5) (i32.const 1))))
 """
 
 private val DOES_NOT_COMPILE = GOOD.replace("i32.and", "i32.nand")
@@ -148,6 +148,10 @@ class ProgramAgentTest {
                             assertTrue(!lastWasError && told.startsWith("1 | (module\n2 |   (import"), told)
                             edit("(i32.const 5)", "(i32.const 6)")
                         }
+                        9 -> {
+                            assertTrue(!lastWasError && told.startsWith("OK: ran for 10 s"), told)
+                            say("Moved it down a row.")
+                        }
                         else -> say("Moved it down a row.")
                     }
                 }
@@ -164,23 +168,30 @@ class ProgramAgentTest {
                     if (turn == 1) {
                         assertTrue(told.startsWith("make it slower\n\nThis is the current program."), told)
                         assertTrue(GOOD.trim() in told && "Its test result:\nOK: ran for 10 s" in told, told)
-                        edit("(i32.const 6)", "(i32.const 8)")
+                        edit("(i32.const 50)", "(i32.const 200)")
                     } else {
                         say("It now moves a quarter as fast.")
                     }
                 }
             val outcome = agent(model).run("make it slower", GOOD)
-            assertEquals(GOOD.replace("(i32.const 6)", "(i32.const 8)"), outcome.source)
+            assertEquals(GOOD.replace("(i32.const 50)", "(i32.const 200)"), outcome.source)
             assertTrue(outcome.passed)
         }
 
     @Test
     fun aModelThatAnswersWithoutChangingAWorkingProgramIsDone() =
         runTest {
-            val outcome = agent(ScriptedModel { say("It already does that.") }).run("make it move", GOOD)
+            val model =
+                ScriptedModel { turn ->
+                    if (turn == 2) assertTrue(told.startsWith("You have not changed the program."), told)
+                    say("It already does that.")
+                }
+            val outcome = agent(model).run("make it move", GOOD)
             assertEquals(AgentEnd.FINISHED, outcome.end)
             assertEquals(GOOD, outcome.source)
-            assertEquals(1, outcome.steps)
+            assertFalse(outcome.changed)
+            // Asked once whether no change is meant, and then believed
+            assertEquals(2, outcome.steps)
         }
 
     @Test
@@ -212,7 +223,7 @@ class ProgramAgentTest {
             assertEquals(7, outcome.steps)
             assertTrue(outcome.passed)
             assertEquals(GOOD, outcome.source)
-            assertEquals("Stopped after 7 steps.", outcome.message)
+            assertEquals("Stopped after 7 steps. The last version that worked was kept.", outcome.message)
         }
 
     @Test

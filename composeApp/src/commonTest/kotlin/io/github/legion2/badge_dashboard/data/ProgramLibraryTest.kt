@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
@@ -46,7 +47,7 @@ class ProgramLibraryTest {
     fun startsWithTheExamplesAndTheFirstOneSelected() =
         runTest {
             val library = library()
-            assertEquals(listOf("Ripple", "Life", "Rain"), library.all.first().map { it.name })
+            assertEquals(listOf("Ripple", "Life", "Rain", "Snake"), library.all.first().map { it.name })
             assertTrue(library.all.first().all { it.builtIn })
             assertContentEquals(ExamplePrograms.ripple, library.selectedWasm.first())
         }
@@ -132,5 +133,62 @@ class ProgramLibraryTest {
             val imported = library().own.first().single()
             assertTrue(";; aGVsbG8=" in imported.source)
             assertNull(config.getConfig("badge_program"))
+        }
+
+    @Test
+    fun whatIsTypedOrGeneratedAfterwardsDoesNotReachTheDashboard() =
+        runTest {
+            val library = library()
+            val program = library.create()
+            library.select(program.id)
+            val shown = compileWat(NEW_PROGRAM_SOURCE).wasm
+            assertContentEquals(shown, library.selectedWasm.first())
+
+            // A draft of the assistant, or a line the user is in the middle of
+            val draft = BUILT_IN_PROGRAMS[2].source
+            library.setSource(program.id, draft)
+            assertContentEquals(shown, library.selectedWasm.first())
+            assertEquals(NEW_PROGRAM_SOURCE, library.shownSource.first())
+            library.setSource(program.id, "(module (func")
+            assertContentEquals(shown, library.selectedWasm.first())
+            // Also after a restart
+            assertContentEquals(shown, library().selectedWasm.first())
+
+            // Until the user puts it there, with the text of the editor
+            library.setSource(program.id, draft)
+            library.select(program.id, draft)
+            assertContentEquals(compileWat(draft).wasm, library.selectedWasm.first())
+        }
+
+    @Test
+    fun aSelectionOfAnEarlierVersionShowsTheProgramAsItIsAndThenStaysThere() =
+        runTest {
+            // As the version before stored it: the programs and which one is selected, nothing else
+            val stored = Program("11111111-2222-3333-4444-555555555555", "Testing", BUILT_IN_PROGRAMS[2].source)
+            config.setConfig("programs", "[{\"id\":\"${stored.id}\",\"name\":\"Testing\",\"source\":${Json.encodeToString(stored.source)}}]")
+            config.setConfig("program_selected", stored.id)
+            val library = library()
+            assertEquals(listOf(stored), library.own.first())
+            assertContentEquals(compileWat(stored.source).wasm, library.selectedWasm.first())
+            library.setSource(stored.id, NEW_PROGRAM_SOURCE)
+            assertContentEquals(compileWat(stored.source).wasm, library.selectedWasm.first())
+        }
+
+    @Test
+    fun programsStoredByALaterVersionStillLoad() =
+        runTest {
+            config.setConfig("programs", """[{"id":"a","name":"Later","source":"(module)","somethingNew":{"x":1}}]""")
+            assertEquals(listOf(Program("a", "Later", "(module)")), library().own.first())
+        }
+
+    @Test
+    fun theProgramsAreKnownByTheChecksumTheBadgeReports() =
+        runTest {
+            val library = library()
+            val broken = library.create()
+            library.setSource(broken.id, "(module (func")
+            val known = library.known.first()
+            assertEquals(BUILT_IN_PROGRAMS.map { it.id }, known.map { it.id })
+            assertEquals(crc32(ExamplePrograms.ripple), known.first().crc)
         }
 }

@@ -5,6 +5,7 @@ import io.github.legion2.badge_dashboard.data.BLE
 import io.github.legion2.badge_dashboard.data.DashboardManager
 import io.github.legion2.badge_dashboard.data.PersistentConfig
 import io.github.legion2.badge_dashboard.data.ProgramLibrary
+import io.github.legion2.badge_dashboard.data.RunStore
 import io.github.legion2.badge_dashboard.data.SecretStore
 import io.github.legion2.badge_dashboard.data.StreamManager
 import io.github.legion2.badge_dashboard.data.platformSecretStore
@@ -36,6 +37,7 @@ fun initKoin(
         single { blueFalconEngine }
         singleOf(::BLE)
         singleOf(::ProgramLibrary)
+        singleOf(::RunStore)
         singleOf(::DashboardManager)
         singleOf(::StreamManager)
         single<SecretStore> { platformSecretStore(config) }

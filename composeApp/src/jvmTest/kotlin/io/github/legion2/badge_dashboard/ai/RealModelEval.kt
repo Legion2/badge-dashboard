@@ -73,21 +73,20 @@ class RealModelEval {
         suspend fun attempt(
             request: String,
             source: String,
-        ): Pair<AgentOutcome, List<String>> {
-            val events = ArrayList<String>()
+        ): Pair<AgentOutcome, List<TimelineEntry>> {
+            val entries = ArrayList<TimelineEntry>()
             val http = HttpClient()
             try {
                 val client = OpenRouterLLMClient(apiKey = key, httpClientFactory = KtorKoogHttpClient.Factory(http))
                 val outcome =
                     ProgramAgent(client, openRouterModel(modelId)).run(request, source) { event ->
                         when (event) {
-                            is AgentEvent.Step -> events += event.text
-                            is AgentEvent.Draft -> events += "  " + event.evaluation.describe().lineSequence().take(2).joinToString(" | ")
-                            is AgentEvent.Usage -> Unit
+                            is AgentEvent.Entry -> entries += event.entry
+                            else -> Unit
                         }
                     }
                 synchronized(lock) { spent += outcome.inputTokens * INPUT_PRICE + outcome.outputTokens * OUTPUT_PRICE }
-                return outcome to events
+                return outcome to entries
             } finally {
                 http.close()
             }
@@ -104,7 +103,7 @@ class RealModelEval {
                             val started = TimeSource.Monotonic.markNow()
                             // A follow-up continues from what the first request gave, which is paid for as well
                             val before = case.after?.let { attempt(it, "").first }
-                            val (outcome, events) = attempt(case.request, before?.source.orEmpty())
+                            val (outcome, entries) = attempt(case.request, before?.source.orEmpty())
                             val evaluation = evaluate(outcome.source)
                             val line =
                                 buildJsonObject {
@@ -124,7 +123,10 @@ class RealModelEval {
                                     put("fit", JsonPrimitive(evaluation.report?.ramFit?.name))
                                     put("failure", JsonPrimitive(evaluation.failure))
                                     put("message", JsonPrimitive(outcome.message))
-                                    put("events", JsonArray(events.map(::JsonPrimitive)))
+                                    put("hints", JsonArray(evaluation.hints.map(::JsonPrimitive)))
+                                    put("changed", JsonPrimitive(outcome.changed))
+                                    // Every step of the run, as the app keeps it with a program
+                                    put("log", JsonPrimitive(listOf(RunRecord(modelId, entries).bounded()).asText(outcome.source)))
                                     put("startedFrom", JsonPrimitive(before?.source))
                                     put("source", JsonPrimitive(outcome.source))
                                     put("frames", JsonPrimitive(evaluation.samples.joinToString("\n") { "t=${it.timeMillis}\n${it.asText()}" }))

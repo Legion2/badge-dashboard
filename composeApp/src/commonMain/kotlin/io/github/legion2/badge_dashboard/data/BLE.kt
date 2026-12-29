@@ -215,6 +215,27 @@ class BLE : KoinComponent {
         }
     }
 
+    /**
+     * Asks the badge what it does with its program, between two frames.
+     * [BadgeReport.Unsupported] if its firmware has no such report.
+     */
+    suspend fun readProgramReport(peripheral: Peripheral): BadgeReport {
+        val known = peripheral.characteristics[SOFTWARE_REVISION_UUID] ?: return BadgeReport.Unsupported
+        val characteristic = peripheral.peripheral.characteristics.firstOrNull { it.uuid == known.uuid } ?: known
+        val text =
+            sendMutex.withLock {
+                try {
+                    withTimeoutOrNull(3.seconds) {
+                        (blueFalcon.readCharacteristic(peripheral.peripheral, characteristic) as? CharacteristicReadResult.Success)?.value?.decodeToString()
+                    }
+                } catch (cause: RuntimeException) {
+                    if (cause is CancellationException) throw cause
+                    null
+                }
+            } ?: return BadgeReport.Unanswered
+        return parseProgramReport(text)?.let { BadgeReport.Line(it.stage, it.crc) } ?: BadgeReport.Unsupported
+    }
+
     private suspend fun writeChunkOrThrow(
         peripheral: Peripheral,
         characteristic: BluetoothCharacteristic,

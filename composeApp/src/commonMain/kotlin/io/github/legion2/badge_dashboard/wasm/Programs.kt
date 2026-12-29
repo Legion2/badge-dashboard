@@ -179,8 +179,80 @@ val EXAMPLE_PROGRAMS: List<ExampleProgram> =
         ),
     )
 
+/**
+ * Examples that are not among the programs of the firmware. The snake was written to show that a small game
+ * with state fits the badge: 260 bytes and 8 of 1000 fuel.
+ */
+val APP_EXAMPLES: List<ExampleProgram> =
+    listOf(
+        ExampleProgram(
+            id = "example-snake",
+            name = "Snake",
+            description = "A snake chasing a dot, with its body in 16 bytes of memory",
+            source = $$"""
+;; A snake that chases a dot. The dot jumps away when the snake reaches it.
+;; The body is a ring of 8 positions in memory: x in bytes 0..7, y in 8..15.
+(module
+  (import "badge" "set" (func $set (param i32 i32 i32)))
+  (import "badge" "rand" (func $rand (result i32)))
+  (memory 16 16 (pagesize 1))
+  (global $frames (mut i32) (i32.const 0))
+  (global $head (mut i32) (i32.const 0))
+  (global $dot_x (mut i32) (i32.const 30))
+  (global $dot_y (mut i32) (i32.const 7))
+
+  (func (export "frame") (param $t i32)
+    (local $x i32) (local $y i32) (local $i i32)
+    ;; counting frames gives even steps: one every second frame, 10 a second
+    (global.set $frames (i32.add (global.get $frames) (i32.const 1)))
+    (if (i32.and (global.get $frames) (i32.const 1)) (then
+      (local.set $x (i32.load8_u (global.get $head)))
+      (local.set $y (i32.load8_u offset=8 (global.get $head)))
+      (if (i32.ne (local.get $x) (global.get $dot_x))
+        (then (local.set $x (i32.add (local.get $x)
+          (select (i32.const 1) (i32.const -1) (i32.lt_u (local.get $x) (global.get $dot_x))))))
+        (else (if (i32.ne (local.get $y) (global.get $dot_y))
+          (then (local.set $y (i32.add (local.get $y)
+            (select (i32.const 1) (i32.const -1) (i32.lt_u (local.get $y) (global.get $dot_y))))))
+          (else
+            (global.set $dot_x (i32.rem_u (call $rand) (i32.const 44)))
+            (global.set $dot_y (i32.rem_u (call $rand) (i32.const 11)))))))
+      ;; the new head takes the place of the oldest position
+      (global.set $head (i32.and (i32.add (global.get $head) (i32.const 1)) (i32.const 7)))
+      (i32.store8 (global.get $head) (local.get $x))
+      (i32.store8 offset=8 (global.get $head) (local.get $y))))
+    ;; every frame starts dark, so the whole picture is drawn in every frame
+    (loop $body
+      (call $set (i32.load8_u (local.get $i)) (i32.load8_u offset=8 (local.get $i)) (i32.const 1))
+      (br_if $body (i32.lt_u
+        (local.tee $i (i32.add (local.get $i) (i32.const 1))) (i32.const 8))))
+    (call $set (global.get $dot_x) (global.get $dot_y) (i32.const 1))))
+""".trimStart(),
+        ),
+    )
+
 /** What a new program starts as. */
 val NEW_PROGRAM_SOURCE: String =
+    $$"""
+;; A bar that sweeps across the display.
+;; The badge calls frame 20 times a second.
+;; t is the time in milliseconds since the
+;; program started. Every frame starts dark.
+(module
+  (import "badge" "set" (func $set (param i32 i32 i32)))
+  (global $x (mut i32) (i32.const 0))
+  (func (export "frame") (param $t i32)
+    (local $y i32)
+    (loop $rows
+      (call $set (global.get $x) (local.get $y) (i32.const 1))
+      (br_if $rows (i32.lt_u
+        (local.tee $y (i32.add (local.get $y) (i32.const 1))) (i32.const 11))))
+    ;; one column further in every frame
+    (global.set $x (i32.rem_u (i32.add (global.get $x) (i32.const 1)) (i32.const 44)))))
+""".trimStart()
+
+/** What a new program started as in earlier versions. Its steps of 64 ms did not match the 50 ms of a frame. */
+private val EARLIER_NEW_PROGRAM_SOURCE: String =
     $$"""
 ;; A bar that sweeps across the display.
 ;; The badge calls frame up to 20 times a
@@ -197,3 +269,6 @@ val NEW_PROGRAM_SOURCE: String =
       (br_if $rows (i32.lt_u
         (local.tee $y (i32.add (local.get $y) (i32.const 1))) (i32.const 11))))))
 """.trimStart()
+
+/** True if [source] is what a new program starts as, so nothing the user wrote. */
+fun isStarterProgram(source: String): Boolean = source == NEW_PROGRAM_SOURCE || source == EARLIER_NEW_PROGRAM_SOURCE

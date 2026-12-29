@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
  * The receiving side as src/program.c of the firmware implements it, without the flash: packets in,
  * report out. [stageWhenStored] stands for what the player makes of a program that arrived intact.
  */
-private class FakeBadge(
+internal class FakeBadge(
     var stageWhenStored: Int = 3,
 ) : ProgramLink {
     var supportsPrograms = true

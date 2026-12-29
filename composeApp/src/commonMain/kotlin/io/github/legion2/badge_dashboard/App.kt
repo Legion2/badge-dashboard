@@ -93,7 +93,6 @@ fun App(
     val gitHubUser by dashboardManager.githubUser.collectAsState("")
     val grafanaPanelUrl by dashboardManager.grafanaPanelUrl.collectAsState("")
     val grafanaPanelName by dashboardManager.grafanaPanelName.collectAsState("")
-    val streamPaused by streamManager.paused.collectAsState()
     var showPrograms by remember { mutableStateOf(false) }
 
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -173,10 +172,10 @@ fun App(
                                 bitmap = bitmap,
                                 modifier = Modifier
                                     .fillMaxWidth(0.9f)
-                                    .aspectRatio(44f / 11f)
-                                    .padding(bottom = 24.dp),
+                                    .aspectRatio(44f / 11f),
                             )
                         }
+                        PreviewOnlyLabel("Preview in the app. What the badge shows is said below.", modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
 
                         // Dashboard selection
                         DashboardSelector(
@@ -194,7 +193,7 @@ fun App(
                                 }
                             },
                         )
-                        if (streamPaused) StreamPausedNotice(streamManager)
+                        BadgeStatusCard(streamManager, modifier = Modifier.padding(top = 16.dp))
                     }
                 }
                 }

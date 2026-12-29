@@ -56,7 +56,7 @@ internal fun parseProgramReport(text: String?): ProgramReportLine? {
 }
 
 /** CRC-32 as zlib computes it. */
-internal fun crc32(data: ByteArray): UInt {
+fun crc32(data: ByteArray): UInt {
     var crc = 0xFFFFFFFFu
     for (byte in data) {
         crc = crc xor (byte.toUInt() and 0xFFu)

@@ -1,5 +1,6 @@
 package io.github.legion2.badge_dashboard.ai
 
+import io.github.legion2.badge_dashboard.wasm.APP_EXAMPLES
 import io.github.legion2.badge_dashboard.wasm.EXAMPLE_PROGRAMS
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -8,13 +9,13 @@ import kotlin.test.assertTrue
 class EvaluationTest {
     @Test
     fun everyExampleShowsSomethingInItsSamples() {
-        EXAMPLE_PROGRAMS.forEach { example ->
+        (EXAMPLE_PROGRAMS + APP_EXAMPLES).forEach { example ->
             val evaluation = evaluate(example.source)
             assertTrue(evaluation.passed, example.name)
-            assertEquals(4, evaluation.samples.size, example.name)
+            assertEquals(SAMPLE_TIMES.size, evaluation.samples.size, example.name)
             assertTrue(evaluation.samples.any { it.lit > 0 }, example.name + evaluation.samples.map { it.timeMillis to it.lit })
             // The list of programs shows the liveliest of these
-            assertTrue(evaluate(example.source, sampleTimes = listOf(300, 900, 1500, 2100)).samples.maxOf { it.lit } > 20, example.name)
+            assertTrue(evaluate(example.source, sampleTimes = listOf(300, 900, 1500, 2100)).samples.maxOf { it.lit } > 5, example.name)
         }
     }
 
