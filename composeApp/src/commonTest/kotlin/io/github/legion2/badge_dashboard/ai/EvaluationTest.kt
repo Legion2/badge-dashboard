@@ -2,9 +2,28 @@ package io.github.legion2.badge_dashboard.ai
 
 import io.github.legion2.badge_dashboard.wasm.APP_EXAMPLES
 import io.github.legion2.badge_dashboard.wasm.EXAMPLE_PROGRAMS
+import io.github.legion2.badge_dashboard.wasm.ProgramStatus
+import io.github.legion2.badge_dashboard.wasm.RamFit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+
+/** A program of 60 functions: it compiles and runs, but its module is far too large for the badge's memory. */
+private val TOO_MANY_FUNCTIONS: String =
+    buildString {
+        append("(module\n  (import \"badge\" \"set\" (func \$set (param i32 i32 i32)))\n")
+        (0 until 60).forEach { append("  (func ${'$'}helper$it (result i32) (i32.const 123456789))\n") }
+        append("  (func (export \"frame\") (param \$t i32)\n    (call \$set (i32.const 3) (i32.const 5) (call \$helper39))))\n")
+    }
+
+/** A program that does not compile: an instruction the badge does not have. */
+private val UNKNOWN_INSTRUCTION: String =
+    """(module
+  (import "badge" "set" (func ${'$'}set (param i32 i32 i32)))
+  (func (export "frame") (param ${'$'}t i32)
+    (call ${'$'}set (i32.and (local.get ${'$'}t) (i32.const 31)) (i32.const 5) (i32.const 1))))
+""".replace("i32.and", "i32.nand")
 
 class EvaluationTest {
     @Test
@@ -27,5 +46,22 @@ class EvaluationTest {
         assertEquals("#" + ".".repeat(43), rows.first())
         assertEquals(".".repeat(43) + "#", rows.last())
         assertEquals(2, frame.lit)
+    }
+
+    @Test
+    fun aProgramThatRunsButIsTooLargeIsHandedOverAsTheSizeProblem() {
+        val evaluation = evaluate(TOO_MANY_FUNCTIONS)
+        assertEquals(ProgramStatus.OK, evaluation.report?.status, evaluation.describe())
+        assertEquals(RamFit.TOO_LARGE, evaluation.report?.ramFit, evaluation.describe())
+        assertFalse(evaluation.passed, evaluation.describe())
+        // The first line says the program runs, so the problem a "Fix this" hands over is the size
+        assertTrue(evaluation.lines().first().startsWith("Runs on the badge at"), evaluation.lines().first())
+        val problem = evaluation.knownProblem()
+        assertEquals("At ${evaluation.report?.moduleBytes} bytes it is too large for the badge's memory.", problem)
+    }
+
+    @Test
+    fun aCompileErrorIsStillHandedOverWithItsLineAndColumn() {
+        assertEquals("Line 4, column 17: unknown instruction i32.nand.", evaluate(UNKNOWN_INSTRUCTION).knownProblem())
     }
 }

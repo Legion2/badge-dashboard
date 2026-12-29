@@ -82,7 +82,12 @@ fun Evaluation.lines(): List<String> =
     }
 
 /** The problem a "Fix this" hands to the model, in the user's words, or null if the program can go on a badge. */
-fun Evaluation.knownProblem(): String? = if (passed || (problem == null && report == null)) null else lines().firstOrNull()
+fun Evaluation.knownProblem(): String? {
+    if (passed || (problem == null && report == null)) return null
+    // A program that runs but is too large has its success line first, so hand over what really failed
+    if (problem == null && report?.status == ProgramStatus.OK) return report.lines().lastOrNull()
+    return lines().firstOrNull()
+}
 
 fun Evaluation.summary() = CheckSummary(passed, lines(), hints, samples.map { it.keep() }, position?.line)
 
