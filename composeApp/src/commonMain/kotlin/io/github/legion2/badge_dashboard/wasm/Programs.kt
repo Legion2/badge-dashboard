@@ -183,13 +183,14 @@ val EXAMPLE_PROGRAMS: List<ExampleProgram> =
 val NEW_PROGRAM_SOURCE: String =
     $$"""
 ;; A bar that sweeps across the display.
-;; The badge calls frame up to 20 times a second. t is the time in
-;; milliseconds since the program started, and every frame starts dark.
+;; The badge calls frame up to 20 times a
+;; second. t is the time in milliseconds since
+;; the program started. Every frame starts dark.
 (module
   (import "badge" "set" (func $set (param i32 i32 i32)))
   (func (export "frame") (param $t i32)
     (local $x i32) (local $y i32)
-    ;; one column further every 64 ms, starting over at the right edge
+    ;; one column further every 64 ms
     (local.set $x (i32.rem_u (i32.shr_u (local.get $t) (i32.const 6)) (i32.const 44)))
     (loop $rows
       (call $set (local.get $x) (local.get $y) (i32.const 1))
