@@ -36,7 +36,7 @@ app may fail to start there.
 
 ### Pairing with the badge
 
-Badge firmware with pairing (https://github.com/Legion2/badgemagic-firmware/pull/1) only accepts
+Badge firmware with pairing (https://github.com/iceychris/badgemagic-firmware) only accepts
 frames from a paired device. The app has no pairing screen of its own, the operating system asks
 for the code:
 
