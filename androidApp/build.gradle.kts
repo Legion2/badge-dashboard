@@ -29,8 +29,20 @@ android {
             libs.versions.android.targetSdk
                 .get()
                 .toInt()
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = providers.gradleProperty("versionCode").map(String::toInt).getOrElse(1)
+        versionName = providers.gradleProperty("versionName").getOrElse("1.0")
+    }
+    signingConfigs {
+        // Without a keystore the release APK stays unsigned, so builds need no secrets
+        providers.environmentVariable("ANDROID_KEYSTORE_FILE").orNull?.let { keystore ->
+            create("release") {
+                val password = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").get()
+                storeFile = file(keystore)
+                storePassword = password
+                keyAlias = "release"
+                keyPassword = password
+            }
+        }
     }
     packaging {
         resources {
@@ -40,6 +52,7 @@ android {
     buildTypes {
         getByName("release") {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
     compileOptions {
