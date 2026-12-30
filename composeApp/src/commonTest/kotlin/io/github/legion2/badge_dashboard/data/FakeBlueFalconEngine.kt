@@ -178,10 +178,13 @@ class FakeBlueFalconEngine(
         _discoveredCharacteristicRequests.update { it + (peripheral.uuid to service.uuid) }
     }
 
+    /** What a characteristic answers when it is read. */
+    var readHandler: suspend (peripheral: BluetoothPeripheral, characteristic: BluetoothCharacteristic) -> ByteArray? = { _, characteristic -> characteristic.value }
+
     override suspend fun readCharacteristic(
         peripheral: BluetoothPeripheral,
         characteristic: BluetoothCharacteristic,
-    ): ByteArray? = characteristic.value
+    ): ByteArray? = readHandler(peripheral, characteristic)
 
     override suspend fun writeCharacteristic(
         peripheral: BluetoothPeripheral,

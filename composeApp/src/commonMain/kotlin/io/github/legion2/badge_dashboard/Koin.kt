@@ -4,7 +4,12 @@ import dev.bluefalcon.core.BlueFalconEngine
 import io.github.legion2.badge_dashboard.data.BLE
 import io.github.legion2.badge_dashboard.data.DashboardManager
 import io.github.legion2.badge_dashboard.data.PersistentConfig
+import io.github.legion2.badge_dashboard.data.ProgramLibrary
+import io.github.legion2.badge_dashboard.data.RunStore
+import io.github.legion2.badge_dashboard.data.SecretStore
 import io.github.legion2.badge_dashboard.data.StreamManager
+import io.github.legion2.badge_dashboard.data.platformSecretStore
+import io.github.legion2.badge_dashboard.ai.ProgramAssistant
 import io.github.legion2.badge_dashboard.sensors.OrientationSensor
 import io.github.legion2.badge_dashboard.sensors.StepCountSensor
 import kotlinx.coroutines.CoroutineScope
@@ -31,8 +36,12 @@ fun initKoin(
         single { config }
         single { blueFalconEngine }
         singleOf(::BLE)
+        singleOf(::ProgramLibrary)
+        singleOf(::RunStore)
         singleOf(::DashboardManager)
         singleOf(::StreamManager)
+        single<SecretStore> { platformSecretStore(config) }
+        single { ProgramAssistant() }
     }
 
     return startKoin {

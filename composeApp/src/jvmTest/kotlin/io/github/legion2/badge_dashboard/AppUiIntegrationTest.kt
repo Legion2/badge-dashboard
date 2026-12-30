@@ -23,6 +23,11 @@ import io.github.legion2.badge_dashboard.data.FakeBluetoothService
 import io.github.legion2.badge_dashboard.data.InMemoryPersistentConfig
 import io.github.legion2.badge_dashboard.data.PersistentConfig
 import io.github.legion2.badge_dashboard.data.SERVICE_UUID
+import io.github.legion2.badge_dashboard.ai.ProgramAssistant
+import io.github.legion2.badge_dashboard.data.MemorySecretStore
+import io.github.legion2.badge_dashboard.data.ProgramLibrary
+import io.github.legion2.badge_dashboard.data.RunStore
+import io.github.legion2.badge_dashboard.data.SecretStore
 import io.github.legion2.badge_dashboard.data.StreamManager
 import io.github.legion2.badge_dashboard.sensors.OrientationSensor
 import io.github.legion2.badge_dashboard.sensors.StepCountSensor
@@ -46,7 +51,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
-private class FakeService : Service {
+internal class FakeService : Service {
     var startCount = 0
 
     override fun startService() {
@@ -54,7 +59,7 @@ private class FakeService : Service {
     }
 }
 
-private class FakeAudioInput : AudioInput {
+internal class FakeAudioInput : AudioInput {
     override fun getAudioFlow(): Flow<ShortArray> = emptyFlow()
 
     override fun checkPermission(): Boolean = false
@@ -64,11 +69,11 @@ private class FakeAudioInput : AudioInput {
     override fun requestPermission() = Unit
 }
 
-private class FakeOrientationSensor : OrientationSensor {
+internal class FakeOrientationSensor : OrientationSensor {
     override val orientationFlow: Flow<Triple<Float, Float, Float>> = flowOf(Triple(0f, 0f, 0f))
 }
 
-private class FakeStepCountSensor : StepCountSensor {
+internal class FakeStepCountSensor : StepCountSensor {
     override fun getStepCount(): Flow<Int> = flowOf(0)
 }
 
@@ -129,8 +134,12 @@ class AppUiIntegrationTest {
                             single<Service> { service }
                             single<AudioInput> { FakeAudioInput() }
                             singleOf(::BLE)
+                            singleOf(::ProgramLibrary)
                             singleOf(::DashboardManager)
                             singleOf(::StreamManager)
+                            singleOf(::RunStore)
+                            single<SecretStore> { MemorySecretStore() }
+                            single { ProgramAssistant() }
                         },
                     )
                 }
@@ -204,8 +213,12 @@ class AppUiIntegrationTest {
                             single<Service> { service }
                             single<AudioInput> { FakeAudioInput() }
                             singleOf(::BLE)
+                            singleOf(::ProgramLibrary)
                             singleOf(::DashboardManager)
                             singleOf(::StreamManager)
+                            singleOf(::RunStore)
+                            single<SecretStore> { MemorySecretStore() }
+                            single { ProgramAssistant() }
                         },
                     )
                 }

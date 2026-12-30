@@ -1,6 +1,10 @@
 package io.github.legion2.badge_dashboard
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +20,15 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import io.github.legion2.badge_dashboard.ai.DEFAULT_MODEL
+import io.github.legion2.badge_dashboard.ai.ProgramAssistant
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -84,7 +97,7 @@ fun App(
     val gitHubUser by dashboardManager.githubUser.collectAsState("")
     val grafanaPanelUrl by dashboardManager.grafanaPanelUrl.collectAsState("")
     val grafanaPanelName by dashboardManager.grafanaPanelName.collectAsState("")
-    val badgeProgram by dashboardManager.badgeProgram.collectAsState("")
+    var showPrograms by remember { mutableStateOf(false) }
 
     var showSettingsSheet by remember { mutableStateOf(false) }
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
@@ -102,10 +115,28 @@ fun App(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing),
             floatingActionButton = {
-                FloatingActionButton(
-                    onClick = { showSettingsSheet = true },
-                ) {
-                    Icon(Icons.Default.Settings, contentDescription = "Settings")
+                if (!showPrograms) {
+                    FloatingActionButton(
+                        onClick = { showSettingsSheet = true },
+                    ) {
+                        Icon(Icons.Default.Settings, contentDescription = "Settings")
+                    }
+                }
+            },
+            bottomBar = {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = !showPrograms,
+                        onClick = { showPrograms = false },
+                        icon = { Icon(Icons.Default.Dashboard, contentDescription = null) },
+                        label = { Text("Dashboard") },
+                    )
+                    NavigationBarItem(
+                        selected = showPrograms,
+                        onClick = { showPrograms = true },
+                        icon = { Icon(Icons.Default.Code, contentDescription = null) },
+                        label = { Text("Programs") },
+                    )
                 }
             },
         ) { paddingValues ->
@@ -115,6 +146,9 @@ fun App(
                     .padding(paddingValues),
                 color = MaterialTheme.colorScheme.background,
             ) {
+                if (showPrograms) {
+                    ProgramsScreen()
+                } else {
                 // Main content - show dashboard preview and selection
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -142,10 +176,10 @@ fun App(
                                 bitmap = bitmap,
                                 modifier = Modifier
                                     .fillMaxWidth(0.9f)
-                                    .aspectRatio(44f / 11f)
-                                    .padding(bottom = 24.dp),
+                                    .aspectRatio(44f / 11f),
                             )
                         }
+                        PreviewOnlyLabel("Preview in the app. What the badge shows is said below.", modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
 
                         // Dashboard selection
                         DashboardSelector(
@@ -163,7 +197,9 @@ fun App(
                                 }
                             },
                         )
+                        BadgeStatusCard(streamManager, modifier = Modifier.padding(top = 16.dp))
                     }
+                }
                 }
             }
 
@@ -192,12 +228,6 @@ fun App(
                         onGrafanaPanelNameChange = {
                             coroutineScope.launch {
                                 dashboardManager.setGrafanaPanelName(it)
-                            }
-                        },
-                        badgeProgram = badgeProgram,
-                        onBadgeProgramChange = {
-                            coroutineScope.launch {
-                                dashboardManager.setBadgeProgram(it)
                             }
                         },
                         audioInput = audioInput,
@@ -232,8 +262,6 @@ private fun SettingsContent(
     grafanaPanelName: String,
     onGrafanaPanelUrlChange: (String) -> Unit,
     onGrafanaPanelNameChange: (String) -> Unit,
-    badgeProgram: String,
-    onBadgeProgramChange: (String) -> Unit,
     audioInput: AudioInput,
     isScanning: Boolean,
     onStartScan: () -> Unit,
@@ -310,10 +338,10 @@ private fun SettingsContent(
             }
         }
 
-        // Badge Program Section
+        // The programs themselves have their own tab; this is the key for writing them with a model
         item {
             Text(
-                "Badge Program",
+                "AI Assistant",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
@@ -323,10 +351,7 @@ private fun SettingsContent(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    BadgeProgramTab(
-                        program = badgeProgram,
-                        onProgramChange = onBadgeProgramChange,
-                    )
+                    AssistantSettings()
                 }
             }
         }
@@ -378,6 +403,71 @@ private fun SettingsContent(
         item {
             Spacer(modifier = Modifier.height(80.dp))
         }
+    }
+}
+
+@Composable
+private fun AssistantSettings(assistant: ProgramAssistant = koinInject()) {
+    val scope = rememberCoroutineScope()
+    val hasKey by assistant.hasKey.collectAsState()
+    val model by assistant.model.collectAsState(DEFAULT_MODEL)
+    var key by remember { mutableStateOf("") }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            "The Programs tab can write badge programs from a description. That uses a model at OpenRouter, with your own API key from openrouter.ai, and costs what OpenRouter charges for it.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        TextField(
+            value = key,
+            onValueChange = { key = it },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            label = { Text("OpenRouter API key") },
+            placeholder = { Text(if (hasKey) "A key is stored. Enter another to replace it." else "Paste the key here") },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
+        Row(modifier = Modifier.padding(top = 8.dp)) {
+            Button(
+                enabled = key.isNotBlank(),
+                onClick = {
+                    val entered = key
+                    key = ""
+                    scope.launch { assistant.setKey(entered) }
+                },
+            ) { Text("Save key") }
+            if (hasKey) {
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = { scope.launch { assistant.setKey("") } }) { Text("Remove key") }
+            }
+        }
+        Text(
+            (if (hasKey) "A key is stored. " else "No key is stored. ") + assistant.keyProtection,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        // The name is stored once the field is left or Done is pressed, not on every keystroke
+        var typed by remember { mutableStateOf(model) }
+        var editing by remember { mutableStateOf(false) }
+        fun store() {
+            if (typed != model) scope.launch { assistant.setModel(typed) }
+        }
+        LaunchedEffect(model) { if (!editing) typed = model }
+        TextField(
+            value = typed,
+            onValueChange = { typed = it },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { store() }),
+            label = { Text("Model") },
+            supportingText = { Text("The name of a model at OpenRouter that can call tools. Empty for $DEFAULT_MODEL.") },
+            modifier =
+                Modifier.fillMaxWidth().padding(top = 8.dp).onFocusChanged { state ->
+                    if (editing && !state.isFocused) store()
+                    editing = state.isFocused
+                },
+        )
     }
 }
 
@@ -583,7 +673,7 @@ private fun AudioConfigTab(audioInput: AudioInput) {
 expect fun rememberPermissionLauncher(onResult: (Boolean) -> Unit): () -> Unit
 
 @Composable
-private fun DashboardPreview(
+internal fun DashboardPreview(
     bitmap: FullScreenBitMap,
     modifier: Modifier = Modifier,
 ) {

@@ -39,3 +39,236 @@ object ExamplePrograms {
                 "0b200141016a2201412c490d000b0b",
         )
 }
+
+/** A program that comes with the app, as the text it was written in. */
+class ExampleProgram(
+    val id: String,
+    val name: String,
+    val description: String,
+    val source: String,
+)
+
+/** The sources of [ExamplePrograms], copied from src/wasm/programs of the firmware repository. */
+val EXAMPLE_PROGRAMS: List<ExampleProgram> =
+    listOf(
+        ExampleProgram(
+            id = "example-ripple",
+            name = "Ripple",
+            description = "Rings spreading from the centre, computed per pixel",
+            source = $$"""
+;; Rings spreading from the centre of the display, one draw call per LED
+(module
+  (import "badge" "set" (func $set (param i32 i32 i32)))
+  (func (export "frame") (param $t i32)
+    (local $x i32) (local $y i32) (local $dx i32) (local $dy i32)
+    (loop $rows
+      (local.set $x (i32.const 0))
+      (loop $cols
+        ;; distances in half LEDs, so the centre lies between LEDs
+        (local.set $dx (i32.sub (i32.shl (local.get $x) (i32.const 1)) (i32.const 43)))
+        (local.set $dy (i32.sub (i32.shl (local.get $y) (i32.const 1)) (i32.const 10)))
+        (call $set (local.get $x) (local.get $y)
+          (i32.lt_u
+            (i32.and
+              (i32.sub
+                (i32.shr_u
+                  (i32.add
+                    (i32.mul (local.get $dx) (local.get $dx))
+                    (i32.mul (local.get $dy) (local.get $dy)))
+                  (i32.const 5))
+                (i32.shr_u (local.get $t) (i32.const 6)))
+              (i32.const 7))
+            (i32.const 3)))
+        (br_if $cols (i32.lt_u
+          (local.tee $x (i32.add (local.get $x) (i32.const 1))) (i32.const 44))))
+      (br_if $rows (i32.lt_u
+        (local.tee $y (i32.add (local.get $y) (i32.const 1))) (i32.const 11))))))
+""".trimStart(),
+        ),
+        ExampleProgram(
+            id = "example-life",
+            name = "Life",
+            description = "Conway's Game of Life, with the previous frame as its only state",
+            source = $$"""
+;; Conway's Game of Life. The previous frame, read back through badge.get, is
+;; the only state besides two globals. Cells beyond the edge read as dead.
+(module
+  (import "badge" "set" (func $set (param i32 i32 i32)))
+  (import "badge" "get" (func $get (param i32 i32) (result i32)))
+  (import "badge" "rand" (func $rand (result i32)))
+  (global $next_step (mut i32) (i32.const 0))
+  (global $generation (mut i32) (i32.const 0))
+
+  (func $neighbours (param $x i32) (param $y i32) (result i32)
+    (local $l i32) (local $r i32) (local $u i32) (local $d i32)
+    (local.set $l (i32.sub (local.get $x) (i32.const 1)))
+    (local.set $r (i32.add (local.get $x) (i32.const 1)))
+    (local.set $u (i32.sub (local.get $y) (i32.const 1)))
+    (local.set $d (i32.add (local.get $y) (i32.const 1)))
+    (i32.add (i32.add (i32.add (i32.add (i32.add (i32.add (i32.add
+      (call $get (local.get $l) (local.get $u))
+      (call $get (local.get $x) (local.get $u)))
+      (call $get (local.get $r) (local.get $u)))
+      (call $get (local.get $l) (local.get $y)))
+      (call $get (local.get $r) (local.get $y)))
+      (call $get (local.get $l) (local.get $d)))
+      (call $get (local.get $x) (local.get $d)))
+      (call $get (local.get $r) (local.get $d))))
+
+  (func (export "frame") (param $t i32)
+    (local $x i32) (local $y i32) (local $n i32)
+    (local $step i32) (local $seed i32)
+    (local.set $step (i32.ge_u (local.get $t) (global.get $next_step)))
+    ;; a fresh random field at the start and every 150 generations
+    (local.set $seed (i32.and (local.get $step)
+      (i32.eqz (i32.rem_u (global.get $generation) (i32.const 150)))))
+    (if (local.get $step) (then
+      (global.set $next_step (i32.add (local.get $t) (i32.const 150)))
+      (global.set $generation (i32.add (global.get $generation) (i32.const 1)))))
+    (loop $rows
+      (local.set $x (i32.const 0))
+      (loop $cols
+        (local.set $n (call $get (local.get $x) (local.get $y)))
+        (if (local.get $seed)
+          (then (local.set $n (i32.eqz (i32.and (call $rand) (i32.const 3)))))
+          (else (if (local.get $step) (then
+            ;; alive next with 3 neighbours, or with 2 when alive now
+            (local.set $n (i32.eq (i32.const 3)
+              (i32.or (call $neighbours (local.get $x) (local.get $y)) (local.get $n))))))))
+        (call $set (local.get $x) (local.get $y) (local.get $n))
+        (br_if $cols (i32.lt_u
+          (local.tee $x (i32.add (local.get $x) (i32.const 1))) (i32.const 44))))
+      (br_if $rows (i32.lt_u
+        (local.tee $y (i32.add (local.get $y) (i32.const 1))) (i32.const 11))))))
+""".trimStart(),
+        ),
+        ExampleProgram(
+            id = "example-rain",
+            name = "Rain",
+            description = "Falling drops, kept in 44 bytes of memory",
+            source = $$"""
+;; Falling drops. Each column keeps its drop position in a 44 byte memory,
+;; declared with the custom-page-sizes proposal so it does not cost 64 KB.
+(module
+  (import "badge" "set" (func $set (param i32 i32 i32)))
+  (import "badge" "rand" (func $rand (result i32)))
+  (memory 44 44 (pagesize 1))
+  (global $next_step (mut i32) (i32.const 0))
+
+  (func (export "frame") (param $t i32)
+    (local $x i32) (local $y i32) (local $step i32)
+    (local.set $step (i32.ge_u (local.get $t) (global.get $next_step)))
+    (if (local.get $step) (then
+      (global.set $next_step (i32.add (local.get $t) (i32.const 80)))))
+    (loop $cols
+      ;; 0 = no drop, otherwise the row of its head plus one
+      (local.set $y (i32.load8_u (local.get $x)))
+      (if (local.get $step) (then
+        (if (local.get $y)
+          (then (local.set $y (i32.rem_u (i32.add (local.get $y) (i32.const 1)) (i32.const 15))))
+          (else (local.set $y (i32.eqz (i32.and (call $rand) (i32.const 15))))))
+        (i32.store8 (local.get $x) (local.get $y))))
+      (if (local.get $y) (then
+        ;; the host ignores the parts of the drop that are off the display
+        (call $set (local.get $x) (i32.sub (local.get $y) (i32.const 1)) (i32.const 1))
+        (call $set (local.get $x) (i32.sub (local.get $y) (i32.const 2)) (i32.const 1))
+        (call $set (local.get $x) (i32.sub (local.get $y) (i32.const 3)) (i32.const 1))))
+      (br_if $cols (i32.lt_u
+        (local.tee $x (i32.add (local.get $x) (i32.const 1))) (i32.const 44))))))
+""".trimStart(),
+        ),
+    )
+
+/**
+ * Examples that are not among the programs of the firmware. The snake was written to show that a small game
+ * with state fits the badge: 260 bytes and 8 of 1000 fuel.
+ */
+val APP_EXAMPLES: List<ExampleProgram> =
+    listOf(
+        ExampleProgram(
+            id = "example-snake",
+            name = "Snake",
+            description = "A snake chasing a dot, with its body in 16 bytes of memory",
+            source = $$"""
+;; A snake that chases a dot. The dot jumps away when the snake reaches it.
+;; The body is a ring of 8 positions in memory: x in bytes 0..7, y in 8..15.
+(module
+  (import "badge" "set" (func $set (param i32 i32 i32)))
+  (import "badge" "rand" (func $rand (result i32)))
+  (memory 16 16 (pagesize 1))
+  (global $frames (mut i32) (i32.const 0))
+  (global $head (mut i32) (i32.const 0))
+  (global $dot_x (mut i32) (i32.const 30))
+  (global $dot_y (mut i32) (i32.const 7))
+
+  (func (export "frame") (param $t i32)
+    (local $x i32) (local $y i32) (local $i i32)
+    ;; counting frames gives even steps: one every second frame, 10 a second
+    (global.set $frames (i32.add (global.get $frames) (i32.const 1)))
+    (if (i32.and (global.get $frames) (i32.const 1)) (then
+      (local.set $x (i32.load8_u (global.get $head)))
+      (local.set $y (i32.load8_u offset=8 (global.get $head)))
+      (if (i32.ne (local.get $x) (global.get $dot_x))
+        (then (local.set $x (i32.add (local.get $x)
+          (select (i32.const 1) (i32.const -1) (i32.lt_u (local.get $x) (global.get $dot_x))))))
+        (else (if (i32.ne (local.get $y) (global.get $dot_y))
+          (then (local.set $y (i32.add (local.get $y)
+            (select (i32.const 1) (i32.const -1) (i32.lt_u (local.get $y) (global.get $dot_y))))))
+          (else
+            (global.set $dot_x (i32.rem_u (call $rand) (i32.const 44)))
+            (global.set $dot_y (i32.rem_u (call $rand) (i32.const 11)))))))
+      ;; the new head takes the place of the oldest position
+      (global.set $head (i32.and (i32.add (global.get $head) (i32.const 1)) (i32.const 7)))
+      (i32.store8 (global.get $head) (local.get $x))
+      (i32.store8 offset=8 (global.get $head) (local.get $y))))
+    ;; every frame starts dark, so the whole picture is drawn in every frame
+    (loop $body
+      (call $set (i32.load8_u (local.get $i)) (i32.load8_u offset=8 (local.get $i)) (i32.const 1))
+      (br_if $body (i32.lt_u
+        (local.tee $i (i32.add (local.get $i) (i32.const 1))) (i32.const 8))))
+    (call $set (global.get $dot_x) (global.get $dot_y) (i32.const 1))))
+""".trimStart(),
+        ),
+    )
+
+/** What a new program starts as. */
+val NEW_PROGRAM_SOURCE: String =
+    $$"""
+;; A bar that sweeps across the display.
+;; The badge calls frame 20 times a second.
+;; t is the time in milliseconds since the
+;; program started. Every frame starts dark.
+(module
+  (import "badge" "set" (func $set (param i32 i32 i32)))
+  (global $x (mut i32) (i32.const 0))
+  (func (export "frame") (param $t i32)
+    (local $y i32)
+    (loop $rows
+      (call $set (global.get $x) (local.get $y) (i32.const 1))
+      (br_if $rows (i32.lt_u
+        (local.tee $y (i32.add (local.get $y) (i32.const 1))) (i32.const 11))))
+    ;; one column further in every frame
+    (global.set $x (i32.rem_u (i32.add (global.get $x) (i32.const 1)) (i32.const 44)))))
+""".trimStart()
+
+/** What a new program started as in earlier versions. Its steps of 64 ms did not match the 50 ms of a frame. */
+private val EARLIER_NEW_PROGRAM_SOURCE: String =
+    $$"""
+;; A bar that sweeps across the display.
+;; The badge calls frame up to 20 times a
+;; second. t is the time in milliseconds since
+;; the program started. Every frame starts dark.
+(module
+  (import "badge" "set" (func $set (param i32 i32 i32)))
+  (func (export "frame") (param $t i32)
+    (local $x i32) (local $y i32)
+    ;; one column further every 64 ms
+    (local.set $x (i32.rem_u (i32.shr_u (local.get $t) (i32.const 6)) (i32.const 44)))
+    (loop $rows
+      (call $set (local.get $x) (local.get $y) (i32.const 1))
+      (br_if $rows (i32.lt_u
+        (local.tee $y (i32.add (local.get $y) (i32.const 1))) (i32.const 11))))))
+""".trimStart()
+
+/** True if [source] is what a new program starts as, so nothing the user wrote. */
+fun isStarterProgram(source: String): Boolean = source == NEW_PROGRAM_SOURCE || source == EARLIER_NEW_PROGRAM_SOURCE

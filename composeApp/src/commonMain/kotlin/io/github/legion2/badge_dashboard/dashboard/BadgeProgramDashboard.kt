@@ -37,20 +37,27 @@ fun simulateOnBadge(wasm: ByteArray): Flow<FullScreenBitMap> =
         when (val result = BadgeProgram.load(wasm, seed = Random.nextInt() or 1)) {
             is LoadResult.Failed -> emit(result.status.toBitMap())
             is LoadResult.Loaded -> {
+                // The badge draws a frame every 50 ms, or later after a slow one. The times given to the program
+                // are those, and not the moments this device gets round to it, so the steps look as on the badge.
                 val started = TimeSource.Monotonic.markNow()
+                var time = 0.0
                 while (true) {
-                    val frame = result.program.frame(started.elapsedNow().inWholeMilliseconds.toInt())
+                    val frame = result.program.frame(time.toInt())
                     val columns = frame.columns
                     if (columns == null) {
                         emit(frame.status.toBitMap())
                         break
                     }
                     emit(columns.toBitMap())
-                    delay(frame.badgePeriodMillis.milliseconds)
+                    time += frame.badgePeriodMillis
+                    delay(time.milliseconds - started.elapsedNow())
                 }
             }
         }
     }
+
+/** The name of the dashboard that plays a badge program in the app and streams its frames. */
+const val BADGE_PROGRAM_DASHBOARD = "dashboardBadgeProgram"
 
 /**
  * Simulates a WebAssembly program written for the badge firmware, to try it before it goes on a badge.
@@ -58,7 +65,7 @@ fun simulateOnBadge(wasm: ByteArray): Flow<FullScreenBitMap> =
 class BadgeProgramDashboard(
     program: Flow<ByteArray>,
 ) : Dashboard {
-    override val name: String = "dashboardBadgeProgram"
+    override val name: String = BADGE_PROGRAM_DASHBOARD
     override val displayName: String = "Badge Program"
 
     override val content: Flow<FullScreenBitMap> =

@@ -96,6 +96,8 @@ kotlin {
             implementation(libs.ktor.core)
             implementation(libs.ktor.serialization)
             implementation(libs.ktor.content.negotiation)
+            implementation(libs.koog.openrouter)
+            implementation(libs.koog.http.ktor)
         }
         iosMain.dependencies {
             // Ktor engine for iOS (Darwin). Required to instantiate HttpClient on iOS.

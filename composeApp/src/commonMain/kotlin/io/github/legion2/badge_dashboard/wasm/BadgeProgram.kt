@@ -44,6 +44,8 @@ sealed interface LoadResult {
     class Failed(
         val status: ProgramStatus,
         val message: String,
+        /** The byte of the module that was refused, where that is known. */
+        val offset: Int? = null,
     ) : LoadResult
 }
 
@@ -166,7 +168,7 @@ class BadgeProgram private constructor(
                     LoadResult.Loaded(program)
                 }
             } catch (rejected: Rejected) {
-                LoadResult.Failed(ProgramStatus.REJECTED, rejected.message ?: "rejected")
+                LoadResult.Failed(ProgramStatus.REJECTED, rejected.message ?: "rejected", rejected.offset)
             }
     }
 }
