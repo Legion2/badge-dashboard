@@ -96,6 +96,33 @@ in your IDE’s toolbar or build it directly from the terminal:
   .\gradlew.bat :androidApp:assembleDebug
   ```
 
+### Release the Android Application
+
+Pushing a tag such as `v1.2.0` runs the [release workflow](./.github/workflows/release.yml). It builds
+the release APK with that version, signs it and attaches it to a new
+[GitHub release](https://github.com/Legion2/badge-dashboard/releases).
+
+```shell
+git tag v1.2.0 && git push origin v1.2.0
+```
+
+The workflow needs two repository secrets:
+
+| Secret | Content |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | The PKCS12 keystore, base64 encoded. Its key has the alias `release`. |
+| `ANDROID_KEYSTORE_PASSWORD` | The password of the keystore. |
+
+Create the keystore once and keep a copy: Android only installs an update over an app that was signed
+with the same key.
+
+```shell
+keytool -genkeypair -keystore release.p12 -storetype PKCS12 -alias release \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Badge Dashboard"
+base64 < release.p12 | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD
+```
+
 ### Build and Run Desktop (JVM) Application
 
 To build and run the development version of the desktop app, use the run configuration from the run widget
