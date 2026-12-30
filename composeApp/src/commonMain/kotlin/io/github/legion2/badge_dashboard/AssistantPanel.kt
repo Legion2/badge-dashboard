@@ -59,6 +59,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.sp
 import io.github.legion2.badge_dashboard.ai.Activity
 import io.github.legion2.badge_dashboard.ai.AgentEnd
@@ -308,11 +312,14 @@ internal fun AssistantSection(
                             CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.padding(top = 2.dp).size(16.dp))
                             Column(modifier = Modifier.padding(start = 8.dp)) {
                                 Text(activity.inWords(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (activity.text.isNotBlank()) {
+                                // Always three lines high, showing the end of the text, so that nothing below moves while it grows
+                                val lines = with(LocalDensity.current) { (MaterialTheme.typography.bodySmall.lineHeight * 3).toDp() }
+                                Box(modifier = Modifier.fillMaxWidth().height(lines).clipToBounds()) {
                                     Text(
-                                        activity.text.takeLast(400),
+                                        activity.text.takeLast(600).trimEnd(),
                                         style = MaterialTheme.typography.bodySmall,
                                         fontStyle = if (activity.kind == Activity.Kind.THINKING) FontStyle.Italic else FontStyle.Normal,
+                                        modifier = Modifier.wrapContentHeight(align = Alignment.Bottom, unbounded = true),
                                     )
                                 }
                             }
